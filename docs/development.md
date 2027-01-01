@@ -60,3 +60,11 @@ macOS + Apple Clang 可给 gcovr 增加 `--gcov-executable 'xcrun llvm-cov gcov'
 - validate 检查源码包、五个平台的 wheel、内置许可、扩展、版本和元数据。Linux 3.14 先在新环境关闭包索引验证独立安装，再分别安装 abi3 wheel 和源码包运行测试。
 - 发布前同步 pyproject.toml 与 src/pygmssl/__init__.py 版本。正式 Release 标签应为 v 加版本号。deploy 只下载并上传 validate 已检查的文件。
 - 上传完成后在新虚拟环境中按[用户安装流程](install.md)核对版本和签名示例。
+
+## PyPI Trusted Publishing
+
+在 [PyPI 项目设置](https://pypi.org/manage/project/pygmssl/settings/publishing/) 中添加 GitHub Publisher。Owner 为 `j-z10`，Repository 为 `pygmssl`，Workflow 为 `python-publish.yml`，Environment 为 `pypi`。仓库、工作流文件名或环境改名时，应同步更新 PyPI 配置。
+
+只有发布 `v` 开头的 Release 标签且 validate 通过后，deploy 才能通过 GitHub OIDC 获取短期发布凭据。该作业仅下载本次运行的 checked-dist，不检出或构建项目代码。PR 和构建作业均无签发 OIDC 身份令牌的权限。建议在 GitHub 环境设置中另外限制允许部署的标签。
+
+首次切换后，检查正式发布的 deploy 日志及 PyPI 各文件的来源证明，核对工作流和提交，并在干净环境安装验证。确认成功后，在 PyPI 撤销原发布令牌并删除 GitHub 的旧 Secret。不要在排错时输出凭据。详见 [PyPI 官方配置](https://docs.pypi.org/trusted-publishers/using-a-publisher/)。
