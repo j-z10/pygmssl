@@ -5,6 +5,11 @@ A Python ctypes [GmSSL](https://github.com/guanzhi/GmSSL)v3.1.1 implementation
 =======
 
 ## INSTALL
+
+Use Python 3.11+ and the GmSSL v3.1.1 shared library. Installing the Python package alone
+does not install GmSSL. If loading fails, check the native library search path
+(ldconfig on Linux, DYLD_LIBRARY_PATH on macOS, PATH on Windows).
+
 ### install GmSSLv3.1.1
 ```bash
 git clone https://github.com/guanzhi/GmSSL.git
@@ -81,6 +86,21 @@ assert cipher.decrypt(cipher.encrypt(data)) == data
 ```
 
 ### SM2
+
+#### Python 签名，Java 验签
+
+在当前源码中，传入 32 字节私钥时会调用 GmSSL 推导公钥，用于计算 SM2 的 ZA。
+同时提供公私钥时必须配对。更换私钥会同步更换公钥。已发布的 0.1.2 请显式传入配对的公私钥。
+
+- Bouncy Castle 的默认 SM2Signer 接收 DER 签名，Python 使用 sign(data) 即可。
+  仅当对方要求固定 64 字节的 r || s 时使用历史参数 asn1=True。
+- 两端使用相同的原始消息字节和用户 ID（默认 ASCII 1234567812345678），不要预先做 SM3。
+  十六进制或 Base64 传输时，接收端先解码。ID 长度为 1 到 8191 字节。
+- Python 的 pub_key 是 64 字节的 x || y。Java 示例会补上未压缩点前缀 04。
+  见 [Java 验签代码](tests/java/VerifySM2.java) 和 [跨语言测试](tests/test_java.py)。
+  CI 使用 JDK 17+ 和 Bouncy Castle 1.83，仅将公钥、ID、消息和签名传给 Java。
+
+#### Examples
 ```python3
 from pygmssl.sm2 import SM2
 
@@ -109,7 +129,7 @@ sig = signer2.sign(data, id=b'123') # if not id, id will be sm2.SM2_DEFAULT_ID
 assert signer2.verify(data, sig, id=b'123') == True
 assert signer2.verify(data + b'\x00', sig, id=b'123') == False  # libgmssl will print some fail info
 
-# 如果Java sign可能给出的不是asn1 der格式的sig, 签名和验签的时候指定asn1=True, 将会获取签名后的64位实际数据
+# 如果Java sign可能给出的不是asn1 der格式的sig, 签名和验签的时候指定asn1=True, 将会获取签名后的64 字节的原始签名
 zk = SM2(pub_key=test_pub_key, pri_key=test_pri_key)
 data = b'hello, world'
 sig = zk.sign(data, id=b'123', asn1=True)

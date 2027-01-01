@@ -3,12 +3,16 @@ from ctypes import byref, c_uint8, c_size_t, Structure, c_char_p, pointer
 import functools
 import tempfile
 import os
-from typing import Callable, Literal, Concatenate, Self
+from typing import Callable, Literal, Concatenate, Self, ParamSpec, TypeVar
 
 from Cryptodome.Util.asn1 import DerSequence
 
 from ._gm import _gm, libc, win32
+from .exceptions import GmSSLException
 from .sm3 import _SM3CTX
+
+P = ParamSpec('P')
+R = TypeVar('R')
 
 SM2_DEFAULT_ID = b'1234567812345678'
 SM2_MIN_SIGNATURE_SIZE = 8
@@ -55,6 +59,8 @@ class SM2:
     def set_pub(self, pub_key: bytes):
         if len(pub_key) != 64:
             raise ValueError('the length of sm2 public key should be 64 bytes')
+        if self._has_pri and pub_key != self.pub_key:
+            raise ValueError('public key does not match private key')
         self._sm2_key.pub.x[:32] = pub_key[:32]
         self._sm2_key.pub.y[:32] = pub_key[32:64]
         self._has_pub = True
@@ -62,12 +68,18 @@ class SM2:
     def set_pri(self, pri_key: bytes):
         if len(pri_key) != 32:
             raise ValueError('the length of sm2 private key should be 32 bytes')
-        self._sm2_key.pri[:32] = pri_key
-        self._has_pri = True
+        # SM2 includes the public key in ZA, even when signing with a private key alone.
+        key = _SM2_KEY()
+        if _gm.sm2_key_set_private_key(byref(key), c_char_p(pri_key)) != 1:
+            raise ValueError('invalid SM2 private key')
+        if self._has_pub and not self._has_pri and bytes(key.pub) != self.pub_key:
+            raise ValueError('public key does not match private key')
+        self._sm2_key = key
+        self._has_pub = self._has_pri = True
 
     @staticmethod
     def check(propery: Literal['_has_pri'] | Literal['_has_pub']):
-        def _func[**P, R](fn: Callable[Concatenate[Self, P], R]):
+        def _func(fn: Callable[Concatenate[Self, P], R]):
             @functools.wraps(fn)
             def wrapper(self: Self, *args: P.args, **kwargs: P.kwargs) -> R:
                 if not getattr(self, propery):
@@ -79,7 +91,8 @@ class SM2:
     @classmethod
     def generate_new_pair(cls) -> 'SM2':
         obj = cls()
-        _gm.sm2_key_generate(byref(obj._sm2_key))
+        if _gm.sm2_key_generate(byref(obj._sm2_key)) != 1:
+            raise GmSSLException('sm2_key_generate failed')
         obj._has_pri = obj._has_pub = True
         return obj
 
@@ -101,16 +114,20 @@ class SM2:
 
     @check('_has_pri')
     def sign(self, data: bytes, id: bytes = SM2_DEFAULT_ID, asn1: bool = False) -> bytes:
+        """Return DER by default, or raw 64-byte r || s with the legacy asn1=True flag."""
         _sign_ctx = _SM2_SIGN_CTX()
-        _gm.sm2_sign_init(byref(_sign_ctx), byref(self._sm2_key), c_char_p(id), len(id))
+        if _gm.sm2_sign_init(byref(_sign_ctx), byref(self._sm2_key), c_char_p(id), len(id)) != 1:
+            raise ValueError('SM2 ID must contain 1 to 8191 bytes')
         buff = (c_uint8 * 4096)()
         for i in range(0, len(data), 4096):
             chunk = data[i:i + 4096]
             buff[:len(chunk)] = chunk
-            _gm.sm2_sign_update(byref(_sign_ctx), byref(buff), len(chunk))
+            if _gm.sm2_sign_update(byref(_sign_ctx), byref(buff), len(chunk)) != 1:
+                raise GmSSLException('sm2_sign_update failed')
         sigdst = (c_uint8 * SM2_MAX_SIGNATURE_SIZE)()
         sigdst_len = c_size_t()
-        _gm.sm2_sign_finish(byref(_sign_ctx), byref(sigdst), byref(sigdst_len))
+        if _gm.sm2_sign_finish(byref(_sign_ctx), byref(sigdst), byref(sigdst_len)) != 1:
+            raise GmSSLException('sm2_sign_finish failed')
         sig = bytes(sigdst[:sigdst_len.value])
         if asn1:
             _k = DerSequence()
@@ -122,19 +139,21 @@ class SM2:
     def verify(self, data: bytes, sig: bytes, id: bytes = SM2_DEFAULT_ID, asn1: bool = False) -> bool:
         if len(sig) == 64:
             if not asn1:
-                raise ValueError('when sig is 64 bytes, ans1 flag must be true')
-            # asn1 der格式的, 通常是JAVA搞过来的
+                raise ValueError('when sig is 64 bytes, asn1 flag must be true')
+            # Convert raw r || s to DER for GmSSL.
             _k = DerSequence()
             _k.append(int.from_bytes(sig[:32], 'big'))  # type: ignore
             _k.append(int.from_bytes(sig[32:], 'big'))  # type: ignore
             sig = _k.encode()
         _verify_ctx = _SM2_SIGN_CTX()
-        _gm.sm2_verify_init(byref(_verify_ctx), byref(self._sm2_key), c_char_p(id), len(id))
+        if _gm.sm2_verify_init(byref(_verify_ctx), byref(self._sm2_key), c_char_p(id), len(id)) != 1:
+            raise ValueError('SM2 ID must contain 1 to 8191 bytes')
         buff = (c_uint8 * 4096)()
         for i in range(0, len(data), 4096):
             chunk = data[i:i + 4096]
             buff[:len(chunk)] = chunk
-            _gm.sm2_verify_update(byref(_verify_ctx), byref(buff), len(chunk))
+            if _gm.sm2_verify_update(byref(_verify_ctx), byref(buff), len(chunk)) != 1:
+                raise GmSSLException('sm2_verify_update failed')
         ret = _gm.sm2_verify_finish(byref(_verify_ctx), c_char_p(sig), len(sig))
         return ret == 1
 
