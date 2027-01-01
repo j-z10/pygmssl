@@ -52,10 +52,12 @@ static PyObject *hash_digest(PyObject *self, PyObject *cap) {
     return PyBytes_FromStringAndSize((char *)out, sizeof(out));
 }
 
-extern PyMethodDef key_methods[];
+extern PyMethodDef key_methods[], cipher_methods[], kdf_methods[];
+extern PyObject *certificate(PyObject *, PyObject *);
 extern PyObject *cbc(PyObject *, PyObject *);
 
 static PyMethodDef methods[] = {
+    {"certificate", certificate, METH_VARARGS, NULL},
     {"cbc", cbc, METH_VARARGS, NULL},
     {"hash_new", hash_new, METH_VARARGS, NULL},
     {"hash_update", hash_update, METH_VARARGS, NULL},
@@ -67,6 +69,8 @@ PyMODINIT_FUNC PyInit__native(void) {
     PyObject *m = PyModule_Create(&module);
     if (!m) return NULL;
     if (PyModule_AddFunctions(m, key_methods) < 0 ||
+        PyModule_AddFunctions(m, cipher_methods) < 0 ||
+        PyModule_AddFunctions(m, kdf_methods) < 0 ||
         PyModule_AddIntConstant(m, "VERSION_NUM", gmssl_version_num()) < 0 ||
         PyModule_AddStringConstant(m, "VERSION_STR", gmssl_version_str()) < 0) {
         Py_DECREF(m);

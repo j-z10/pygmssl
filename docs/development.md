@@ -11,7 +11,7 @@
 
 ## 依赖范围
 
-- 0.2.1 源码的默认安装没有第三方 Python 运行时依赖。SM2 的 DER 与 64 字节签名转换使用静态链接的 GmSSL。0.2.0 仍依赖 pycryptodomex。
+- 从 0.2.1 起，默认安装没有第三方 Python 运行时依赖。SM2 的 DER 与 64 字节签名转换使用静态链接的 GmSSL。0.2.0 仍依赖 pycryptodomex。
 - 构建由 scikit-build-core 管理，按需准备 CMake 和 Ninja。预编译 wheel 用户无需安装这些工具。
 - test 额外依赖包含 pytest 和 pytest-cov，lint 包含 flake8。gcovr 只用于原生覆盖率，Java 环境只用于互操作测试。
 

@@ -56,6 +56,24 @@ print("验签通过")
 
 每次运行示例都会生成新密钥。需要保存密钥、对接 Java 或计算摘要时，查看 [API 示例](https://github.com/j-z10/pygmssl/blob/main/docs/api.md)。
 
+## SM4 authenticated encryption · 认证加密
+
+Version 0.3.0 adds SM4-GCM and CCM, CTR streaming, CFB, OFB, XTS, SM3 key derivation, streaming SM2 signatures, DER keys, ECDH and X.509 public key extraction.
+
+以下新接口要求 pygmssl 0.3.0 或更高版本。若安装的是 0.2.1，请从仓库根目录运行 `python -m pip install .` 构建新版。每次加密都要保证同一密钥下的 nonce 唯一。
+
+```python
+from secrets import token_bytes
+from pygmssl import SM4GCM
+
+cipher = SM4GCM(token_bytes(16))
+nonce = token_bytes(12)
+sealed = cipher.encrypt(nonce, b"hello", aad=b"record-1")
+assert cipher.decrypt(nonce, sealed, aad=b"record-1") == b"hello"
+```
+
+保存或传输 nonce、密文（含认证标签）和对应的附加数据。认证失败会抛出 `InvalidTag`。更多用法见 [0.3.0 新接口](https://github.com/j-z10/pygmssl/blob/main/docs/api.md#030-新接口)。
+
 ## More examples · 更多示例
 
 | Task | Python API |
