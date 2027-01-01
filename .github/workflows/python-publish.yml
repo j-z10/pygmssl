@@ -21,8 +21,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest]
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.12"
       - run: python -m pip install cibuildwheel==4.4.0 abi3audit==0.0.27
@@ -31,7 +31,7 @@ jobs:
           CIBW_ARCHS: native
       - run: python -m abi3audit --strict --summary wheelhouse/*.whl
         shell: bash
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: wheels-${{ matrix.os }}
           path: wheelhouse/*.whl
@@ -42,11 +42,11 @@ jobs:
     timeout-minutes: 15
     needs: wheels
     steps:
-    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-    - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
       with:
         python-version: "3.14"
-    - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
       with:
         pattern: wheels-*
         path: dist
@@ -65,7 +65,7 @@ jobs:
       run: |
         python -m pip install --force-reinstall dist/*.tar.gz
         python -m pytest -q
-    - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: checked-dist
         path: dist/*
@@ -77,7 +77,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-    - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
       with:
         name: checked-dist
         path: dist
