@@ -38,3 +38,10 @@ def test_native_key_guards():
         pair.export_private_key_to_encrypted_pem(b'test\x00suffix')
     with pytest.raises(ValueError):
         SM2(pub_key=bytes(64))
+
+
+def test_package_version_matches_metadata():
+    from importlib.metadata import version
+    from pygmssl import __version__
+
+    assert __version__ == version("pygmssl")

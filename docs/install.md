@@ -15,34 +15,45 @@ macOS / Linux 执行 `source .venv/bin/activate`，Windows PowerShell 执行 `.\
 python -c "import platform,sys; print(sys.executable, platform.python_implementation(), platform.python_version(), platform.machine())"
 ```
 
-## 使用预编译 wheel
-
-使用标准带 GIL 的 CPython 3.11–3.14。文件名中的 cp311-abi3 表示最低 CPython 版本和稳定 ABI，3.12、3.13、3.14 也能使用对应平台的同一份 wheel。
-
-1. 登录 GitHub，在[原生构建记录](https://github.com/j-z10/pygmssl/actions/runs/53089939154)底部的 Artifacts 选择一个 ZIP。
-2. 解压，将其中的 .whl 文件放到当前目录的 wheelhouse 文件夹。以下命令在 Windows 和 Unix 都无需展开通配符。
-
-| Python 运行平台 | 下载的 Artifact |
-| --- | --- |
-| macOS Apple Silicon / arm64 | wheels-macos-latest |
-| macOS Intel / x86_64 | wheels-macos-15-intel |
-| Linux glibc / x86_64 | wheels-ubuntu-latest |
-| Linux glibc / aarch64 | wheels-ubuntu-24.04-arm |
-| Windows x64 / AMD64 | wheels-windows-latest |
+## 从 PyPI 安装
 
 ```bash
-python -m pip install --only-binary=:all: --find-links ./wheelhouse pygmssl==0.2.0
+python -m pip install --upgrade --only-binary=:all: pygmssl
 ```
 
-pip 会同时解析 pycryptodomex 依赖。CI 产物有保留期限，过期或无法下载时可使用下方源码路径。
-[PyPI](https://pypi.org/project/pygmssl/#history) 列出 0.2.0 且提供对应平台的 wheel 后，直接执行 `python -m pip install --only-binary=:all: pygmssl==0.2.0` 即可。
+需要复现 0.2.0 时，将包名换成 `pygmssl==0.2.0`。pip 会解析 pycryptodomex 依赖。
+文件名中的 cp311-abi3 表示最低 CPython 版本和稳定 ABI。标准带 GIL 的 CPython 3.11–3.14 在同一平台可以使用同一个 wheel。
+
+## 手动下载与离线安装
+
+从 [PyPI 文件列表](https://pypi.org/project/pygmssl/0.2.0/#files) 或 [GitHub Release](https://github.com/j-z10/pygmssl/releases/tag/v0.2.0) 下载匹配的 .whl。GitHub Release 同时提供 SHA256SUMS。
+
+| 平台 | 文件名中的平台标签 |
+| --- | --- |
+| Apple Silicon Mac | macosx_11_0_arm64 |
+| Intel Mac | macosx_11_0_x86_64 |
+| Linux glibc x86_64 | manylinux…x86_64 |
+| Linux glibc ARM64 | manylinux…aarch64 |
+| Windows x64 | win_amd64 |
+
+离线部署时，先在与目标机操作系统、架构和 Python 版本相同的联网环境中下载包和依赖。
+
+```bash
+python -m pip download --only-binary=:all: --dest wheelhouse pygmssl==0.2.0
+```
+
+将整个 wheelhouse 目录复制到目标机，执行：
+
+```bash
+python -m pip install --no-index --find-links ./wheelhouse pygmssl==0.2.0
+```
 
 ## 从固定源码构建
 
 需要 C 编译器、Python 开发头文件和网络。macOS 可用 Xcode Command Line Tools，Windows 可用 Visual Studio Build Tools 的 C++ 桌面开发工具，Linux 可用 GCC 和匹配解释器的开发包。构建后端会准备 CMake 3.26+，下载并校验 GmSSL 3.2.0 的 SHA-256。
 
 ```bash
-python -m pip install "https://github.com/j-z10/pygmssl/archive/0deefeefc565fb11316bb7b82de590a0ebf95485.tar.gz"
+python -m pip install "https://github.com/j-z10/pygmssl/archive/refs/tags/v0.2.0.tar.gz"
 ```
 
 ## 确认安装结果
@@ -51,10 +62,10 @@ python -m pip install "https://github.com/j-z10/pygmssl/archive/0deefeefc565fb11
 python -c "import pygmssl as gm; print(gm.__version__, gm.get_gmssl_version_str(), gm.__file__)"
 ```
 
-输出应以 `0.2.0 GmSSL 3.2.0` 开头。接下来运行 [README 的签名示例](../README.md)。
+输出应以 `0.2.0 GmSSL 3.2.0` 开头。接下来运行 [README 的签名示例](../README.md#签名与验签)。
 
 - 仍是 0.1.2 或提示找不到系统 GmSSL 时，先执行 `python -m pip show pygmssl`，核对版本和安装路径。在 Notebook 中切换到对应环境并重启内核。
-- 出现 `No matching distribution` 时，确认 ZIP 已解压，目标文件夹直接包含 .whl，再用 `python -m pip debug --verbose` 核对受支持的平台标签。Alpine Linux、PyPy 和自由线程版 Python 未列入本次 wheel 测试范围。
+- 出现 `No matching distribution` 时，使用离线包时确认目标文件夹直接包含 .whl，再用 `python -m pip debug --verbose` 核对受支持的平台标签。Alpine Linux、PyPy 和自由线程版 Python 未列入本次 wheel 测试范围。
 - 找不到 `pygmssl._native` 时，检查是否直接把仓库 src 目录加入了 PYTHONPATH。源码需要先构建安装。
 
 ## 从 0.1.x 迁移

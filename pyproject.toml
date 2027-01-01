@@ -16,8 +16,12 @@ keywords = ["国密", "GmSSL", "SM2", "SM3", "SM4"]
 [project.urls]
 Homepage = "https://github.com/j-z10/pygmssl"
 
+Documentation = "https://github.com/j-z10/pygmssl/tree/main/docs"
+Issues = "https://github.com/j-z10/pygmssl/issues"
+Changelog = "https://github.com/j-z10/pygmssl/releases"
+
 [project.optional-dependencies]
-test = ["pytest>=8", "pytest-cov>=5", "flake8>=7"]
+test = ["pytest>=8", "pytest-cov>=6", "flake8>=7"]
 
 [tool.scikit-build]
 wheel.py-api = "cp311"

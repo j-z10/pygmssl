@@ -5,11 +5,16 @@ on:
   release:
     types: [published]
 
+concurrency:
+  group: wheels-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
 jobs:
   wheels:
+    timeout-minutes: 25
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -32,23 +37,52 @@ jobs:
           path: wheelhouse/*.whl
           if-no-files-found: error
 
-  deploy:
-    if: github.event_name == 'release'
-    needs: wheels
+  validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: wheels
     steps:
     - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
     - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
       with:
-        python-version: "3.12"
-    - run: python -m pip install build && python -m build --sdist
+        python-version: "3.14"
     - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
       with:
         pattern: wheels-*
         path: dist
         merge-multiple: true
+    - name: Validate release contents and metadata
+      run: |
+        python -m pip install build twine pytest
+        python -m build --sdist
+        python -m twine check --strict dist/*
+        python scripts/check_dist.py
+    - name: Test the ABI wheel on Python 3.14
+      run: |
+        python -m pip install dist/*manylinux*x86_64.whl
+        python -m pytest -q
+    - name: Rebuild and test the source distribution
+      run: |
+        python -m pip install --force-reinstall dist/*.tar.gz
+        python -m pytest -q
+    - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+      with:
+        name: checked-dist
+        path: dist/*
+        if-no-files-found: error
+
+  deploy:
+    if: github.event_name == 'release'
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+    - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+      with:
+        name: checked-dist
+        path: dist
     - name: Publish package
-      uses: pypa/gh-action-pypi-publish@27b31702a0e7fc50959f5ad993c78deac1bdfc29
+      uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
       with:
         user: __token__
         password: ${{ secrets.PYPI_API_TOKEN }}
