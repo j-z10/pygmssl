@@ -21,12 +21,12 @@ python -c "import platform,sys; print(sys.executable, platform.python_implementa
 python -m pip install --upgrade --only-binary=:all: pygmssl
 ```
 
-需要复现 0.2.0 时，将包名换成 `pygmssl==0.2.0`。该版本使用 pycryptodomex 转换 SM2 签名格式。0.2.1 源码已改用 GmSSL，默认安装不再引入第三方 Python 包。
+需要复现 0.2.0 时，将包名换成 `pygmssl==0.2.0`。该版本使用 pycryptodomex 转换 SM2 签名格式。0.2.1 改用 GmSSL，默认安装不再引入第三方 Python 包。
 文件名中的 cp311-abi3 表示最低 CPython 版本和稳定 ABI。标准带 GIL 的 CPython 3.11–3.14 在同一平台可以使用同一个 wheel。
 
 ## 手动下载与离线安装
 
-从 [PyPI 文件列表](https://pypi.org/project/pygmssl/0.2.0/#files) 或 [GitHub Release](https://github.com/j-z10/pygmssl/releases/tag/v0.2.0) 下载匹配的 .whl。GitHub Release 同时提供 SHA256SUMS。
+从 [PyPI 文件列表](https://pypi.org/project/pygmssl/#files) 或 [0.2.0 的 GitHub Release](https://github.com/j-z10/pygmssl/releases/tag/v0.2.0) 下载匹配的 .whl。GitHub Release 同时提供 SHA256SUMS。
 
 | 平台 | 文件名中的平台标签 |
 | --- | --- |
@@ -39,13 +39,13 @@ python -m pip install --upgrade --only-binary=:all: pygmssl
 离线部署时，先在与目标机操作系统、架构和 Python 版本相同的联网环境中下载包和依赖。
 
 ```bash
-python -m pip download --only-binary=:all: --dest wheelhouse pygmssl==0.2.0
+python -m pip download --only-binary=:all: --dest wheelhouse pygmssl
 ```
 
 将整个 wheelhouse 目录复制到目标机，执行：
 
 ```bash
-python -m pip install --no-index --find-links ./wheelhouse pygmssl==0.2.0
+python -m pip install --no-index --find-links ./wheelhouse pygmssl
 ```
 
 ## 从固定源码构建
@@ -62,7 +62,7 @@ python -m pip install "https://github.com/j-z10/pygmssl/archive/refs/tags/v0.2.0
 python -c "import pygmssl as gm; print(gm.__version__, gm.get_gmssl_version_str(), gm.__file__)"
 ```
 
-输出应以 `0.2.0 GmSSL 3.2.0` 开头。接下来运行 [README 的签名示例](../README.md#签名与验签)。
+输出显示包版本、GmSSL 版本和模块路径，例如 `0.2.0 GmSSL 3.2.0`。接下来运行 [README 的签名示例](../README.md#sm2-signing-and-verification--签名与验签)。
 
 - 仍是 0.1.2 或提示找不到系统 GmSSL 时，先执行 `python -m pip show pygmssl`，核对版本和安装路径。在 Notebook 中切换到对应环境并重启内核。
 - 出现 `No matching distribution` 时，使用离线包时确认目标文件夹直接包含 .whl，再用 `python -m pip debug --verbose` 核对受支持的平台标签。Alpine Linux、PyPy 和自由线程版 Python 未列入本次 wheel 测试范围。

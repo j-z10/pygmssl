@@ -5,17 +5,37 @@ build-backend = "scikit_build_core.build"
 [project]
 name = "pygmssl"
 version = "0.2.1"
-description = "Native Python bindings for GmSSL 3.2.0"
+description = "Python bindings for GmSSL: SM2 signatures and encryption, SM3, HMAC-SM3 and SM4-CBC with native wheels"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT AND Apache-2.0"
 authors = [{name = "Zhang Jie"}]
 dependencies = []
-keywords = ["国密", "GmSSL", "SM2", "SM3", "SM4"]
+keywords = ["gmssl", "sm2", "sm3", "sm4", "hmac-sm3", "sm4-cbc", "cryptography", "国密", "签名验签"]
+classifiers = [
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Programming Language :: C",
+    "Operating System :: MacOS :: MacOS X",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Topic :: Security :: Cryptography",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Intended Audience :: Developers",
+    "Natural Language :: Chinese (Simplified)",
+    "Natural Language :: English",
+]
 
 [project.urls]
 Homepage = "https://github.com/j-z10/pygmssl"
-Documentation = "https://github.com/j-z10/pygmssl/tree/main/docs"
+Documentation = "https://github.com/j-z10/pygmssl/blob/main/docs/api.md"
+Source = "https://github.com/j-z10/pygmssl"
+"Installation" = "https://github.com/j-z10/pygmssl/blob/main/docs/install.md"
+"CI" = "https://github.com/j-z10/pygmssl/actions/workflows/unittest.yml"
 Issues = "https://github.com/j-z10/pygmssl/issues"
 Changelog = "https://github.com/j-z10/pygmssl/releases"
 
