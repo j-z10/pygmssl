@@ -290,7 +290,48 @@ static PyObject *stream_finish(PyObject *self, PyObject *args) {
     return PyBytes_FromStringAndSize((char *)out, len);
 }
 
+// The raw bridge always uses uncompressed C1 || C3 || C2.
+static PyObject *ciphertext_der(PyObject *self, PyObject *args) {
+    const uint8_t *data;
+    Py_ssize_t n;
+    int encode;
+    if (!PyArg_ParseTuple(args, "y#p", &data, &n, &encode)) return NULL;
+    SM2_CIPHERTEXT c = {0};
+    uint8_t raw[97 + SM2_MAX_PLAINTEXT_SIZE] = {4};
+    uint8_t der[SM2_MAX_CIPHERTEXT_SIZE], *out = der;
+    size_t len = 0;
+    if (encode) {
+        if (n <= 97 || n > (Py_ssize_t)sizeof(raw) || data[0] != 4)
+            return PyErr_Format(PyExc_ValueError, "expected uncompressed SM2 ciphertext");
+        memcpy(c.point.x, data + 1, 32);
+        memcpy(c.point.y, data + 33, 32);
+        memcpy(c.hash, data + 65, 32);
+        c.ciphertext_size = (uint8_t)(n - 97);
+        memcpy(c.ciphertext, data + 97, c.ciphertext_size);
+    } else {
+        const uint8_t *p = data;
+        size_t remaining = n;
+        if (n > SM2_MAX_CIPHERTEXT_SIZE || sm2_ciphertext_from_der(&c, &p, &remaining) != 1 ||
+            remaining || !c.ciphertext_size)
+            return PyErr_Format(PyExc_ValueError, "invalid SM2 ciphertext DER");
+    }
+    memcpy(raw + 1, c.point.x, 32);
+    memcpy(raw + 33, c.point.y, 32);
+    SM2_Z256_POINT point;
+    if (sm2_z256_point_from_bytes(&point, raw + 1) != 1)
+        return PyErr_Format(PyExc_ValueError, "invalid C1 point");
+    if (sm2_ciphertext_to_der(&c, &out, &len) != 1)
+        return PyErr_Format(PyExc_ValueError, "SM2 ciphertext encoding failed");
+    if (encode) return PyBytes_FromStringAndSize((char *)der, len);
+    if (len != (size_t)n || memcmp(data, der, len))
+        return PyErr_Format(PyExc_ValueError, "noncanonical SM2 ciphertext");
+    memcpy(raw + 65, c.hash, 32);
+    memcpy(raw + 97, c.ciphertext, c.ciphertext_size);
+    return PyBytes_FromStringAndSize((char *)raw, 97 + c.ciphertext_size);
+}
+
 PyMethodDef key_methods[] = {
+    {"ciphertext_der", ciphertext_der, METH_VARARGS, NULL},
     {"ecdh", ecdh, METH_VARARGS, NULL},
     {"stream_new", stream_new, METH_VARARGS, NULL},
     {"stream_update", stream_update, METH_VARARGS, NULL},

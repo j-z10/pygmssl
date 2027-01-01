@@ -1,4 +1,4 @@
-# pygmssl 0.3.0 API 与示例
+# pygmssl 0.4.0 API 与示例
 
 [安装与版本检查](install.md) · [功能范围](gmssl-coverage.md)
 
@@ -181,6 +181,50 @@ assert len(pbkdf2(b"example password", token_bytes(16), iterations=100000)) == 3
 ```
 
 ecdh 返回共享点的 32 字节横坐标。实际协议还需要认证对端公钥，约定派生参数和上下文。请按协议选择派生方式，三者不可互换。输出长度单位为字节，最小为 1。SM3 计数器 KDF 与 PBKDF2-HMAC-SM3 最长 16 MiB，HKDF-SM3 最长 8160 字节。PBKDF2 的 salt 为 1 至 64 字节，迭代次数为 10000 至 16777215，默认输出 32 字节。示例迭代次数仅演示用法。
+
+## 0.4.0 新接口
+
+### SM2 密文格式与 Java
+
+```python
+from pygmssl import SM2, CiphertextFormat, convert_ciphertext
+
+key = SM2.generate_new_pair()
+peer = SM2(pub_key=key.pub_key)
+der = peer.encrypt(b"hello")
+modern = convert_ciphertext(der, "DER", "C1C3C2")
+legacy = convert_ciphertext(modern, "C1C3C2", "C1C2C3")
+assert key.decrypt(legacy, format="C1C2C3") == b"hello"
+assert key.decrypt(modern, format=CiphertextFormat.C1C3C2) == b"hello"
+assert convert_ciphertext(legacy, "C1C2C3", "DER") == der
+```
+
+`encrypt` 和 `decrypt` 的关键字参数 `format` 默认是 DER。DER 为 ASN.1 序列 x、y、C3、C2。两种裸格式均要求 65 字节未压缩 C1（04 前缀与各 32 字节的 x、y），C3 为 32 字节摘要，C2 为 1 至 255 字节密文。必须明确选择顺序。转换只检查编码和点，不能代替解密时的完整性校验。
+
+与 Java 对接时先约定原始字节和顺序。例如 Python 使用 `peer.encrypt(data, format="C1C3C2")`，Bouncy Castle 使用 `new SM2Engine(SM2Engine.Mode.C1C3C2)`，Hutool 使用 `sm2.setMode(SM2Engine.Mode.C1C3C2)`。旧接口若采用 C1C2C3，两端都切换。见 [Java 双向测试代码](../tests/java/CipherSM2.java)。
+
+### 数字信封与大文件
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from pygmssl import SM2, seal, unseal, encrypt_file, decrypt_file
+
+recipient = SM2.generate_new_pair()
+public = SM2(pub_key=recipient.pub_key)
+data = b"invoice" * 1000
+sealed = seal(public, data, aad=b"invoice-42")
+assert unseal(recipient, sealed, aad=b"invoice-42") == data
+
+with TemporaryDirectory() as directory:
+    source, encrypted, restored = [Path(directory) / name for name in ("in", "sealed", "out")]
+    source.write_bytes(data)
+    encrypt_file(public, source, encrypted, chunk_size=1024, aad=b"invoice-42")
+    decrypt_file(recipient, encrypted, restored, aad=b"invoice-42")
+    assert restored.read_bytes() == data
+```
+
+大文件直接传入路径，避免将整个文件读进内存。每个信封使用新的 SM4-GCM 密钥，用 SM2 包装。双方传入相同的 aad。解密时全文件认证通过后才创建目标文件，拒绝覆盖。需要支持硬链接的文件系统。信封不验证发送人身份。详见[信封格式与限制](envelope.md)。
 
 ## 失败处理
 
