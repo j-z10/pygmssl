@@ -71,3 +71,27 @@ def test_invalid_cbc_padding():
     with pytest.raises(GmSSLException) as err:
         cipher.decrypt(bytes(16))
     assert isinstance(err.value.__cause__, RuntimeError)
+
+
+@pytest.mark.parametrize("operation", [
+    lambda key: key.sign("message"),
+    lambda key: key.verify(b"message", "not a signature"),
+    lambda key: key.compute_z("identity"),
+    lambda key: key.encrypt("message"),
+    lambda key: key.export_private_key_to_encrypted_pem("password"),
+    lambda key: key.set_pub("a" * 64),
+    lambda key: SM4(bytes(16), mode=MOD.CBC, iv=bytes(16)).encrypt("message"),
+])
+def test_text_requires_explicit_encoding(operation):
+    with pytest.raises(TypeError):
+        operation(SM2.generate_new_pair())
+
+
+def test_digest_rejects_text():
+    from pygmssl import SM3
+    from pygmssl.sm3 import SM3HMAC
+
+    with pytest.raises(TypeError):
+        SM3().update("message")
+    with pytest.raises(TypeError):
+        SM3HMAC("key")

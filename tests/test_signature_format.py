@@ -39,3 +39,17 @@ def test_reject_invalid_signature_formats(invalid):
         _native.signature_to_der(invalid)
     with pytest.raises(ValueError):
         _native.signature_to_raw(invalid)
+
+
+@pytest.mark.parametrize("convert", [_native.signature_to_raw, _native.signature_to_der])
+def test_signature_conversion_requires_bytes(convert):
+    with pytest.raises(TypeError):
+        convert("not binary")
+
+
+def test_reject_trailing_bytes_even_within_size_limit():
+    der = bytes.fromhex("3006020101020102")
+    assert len(_native.signature_to_raw(der)) == 64
+    for invalid in (der + b"\x00", bytes(73)):
+        with pytest.raises(ValueError):
+            _native.signature_to_raw(invalid)
