@@ -28,3 +28,17 @@ def test_java_verifies_python_signature(identity, raw, streamed):
     subprocess.run(cmd + [message.hex(), signature.hex()], check=True, timeout=30)
     invalid = subprocess.run(cmd + [(message + b"!").hex(), signature.hex()], timeout=30)
     assert invalid.returncode == 1
+
+
+@pytest.mark.skipif(not os.getenv("SM2_JAVA_CP"), reason="requires Java SM2 fixtures")
+@pytest.mark.parametrize("provider", ["bc", "hutool"])
+@pytest.mark.parametrize("mode", ["C1C3C2", "C1C2C3"])
+def test_java_encryption_round_trip(provider, mode):
+    key = SM2.generate_new_pair()
+    data = b"\0" + "Java 双向国密".encode() + bytes(range(128))
+    encrypted = SM2(pub_key=key.pub_key).encrypt(data, format=mode)
+    cmd = ["java", "-cp", os.environ["SM2_JAVA_CP"], "CipherSM2", key.pub_key.hex(), mode, encrypted.hex(), provider]
+    output = subprocess.run(cmd, input=key.pri_key, stdout=subprocess.PIPE, check=True, timeout=30)
+    reply = bytes.fromhex(output.stdout.decode().strip())
+    assert reply != encrypted
+    assert key.decrypt(reply, format=mode) == data

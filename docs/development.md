@@ -26,7 +26,7 @@ python -m pytest -q
 python -c "from pygmssl import _native; print(_native.__file__)"
 ```
 
-改动源码后重新安装再测试。不要仅将 src 加到 PYTHONPATH，目录中没有编译好的扩展。测试会逐段执行 README 和 [API 文档](api.md) 的 Python 示例。未配置 SM2_JAVA_CP 时自动跳过 Java 测试。Linux CI 编译 [Java 验签示例](../tests/java/VerifySM2.java)，使用校验过的 Bouncy Castle 1.83。
+改动源码后重新安装再测试。不要仅将 src 加到 PYTHONPATH，目录中没有编译好的扩展。测试会逐段执行 README 和 [API 文档](api.md) 的 Python 示例。未配置 SM2_JAVA_CP 时自动跳过 Java 测试。Linux CI 编译 [Java 验签示例](../tests/java/VerifySM2.java)，并运行 [SM2 双向加解密](../tests/java/CipherSM2.java)。测试使用校验过的 Bouncy Castle 1.83 和 Hutool 5.8.42。用 JDK 17 或以上版本编译两个类，将输出目录和两个 JAR 一起加入 SM2_JAVA_CP。依赖下载和校验命令见 [CI](../.github/workflows/unittest.yml)。
 
 ## 覆盖率
 

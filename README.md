@@ -74,6 +74,23 @@ assert cipher.decrypt(nonce, sealed, aad=b"record-1") == b"hello"
 
 保存或传输 nonce、密文（含认证标签）和对应的附加数据。认证失败会抛出 `InvalidTag`。更多用法见 [0.3.0 新接口](https://github.com/j-z10/pygmssl/blob/main/docs/api.md#030-新接口)。
 
+## SM2 + SM4-GCM envelopes · 数字信封与文件加密
+
+Version 0.4.0 adds SM2 ciphertext conversion (DER, C1C3C2 and C1C2C3), Java interoperability tests with Bouncy Castle and Hutool, and authenticated file encryption.
+
+以下接口要求 0.4.0 或更高版本。若 PyPI 版本较旧，可从新版仓库根目录运行 `python -m pip install .`。
+
+```python
+from pygmssl import SM2, seal, unseal
+
+recipient = SM2.generate_new_pair()
+public = SM2(pub_key=recipient.pub_key)
+sealed = seal(public, b"hello" * 1000, aad=b"order-42")
+assert unseal(recipient, sealed, aad=b"order-42") == b"hello" * 1000
+```
+
+大文件使用 `encrypt_file` 和 `decrypt_file`。信封采用 pygmssl 自定义格式，不能代替发送方签名。查看 [Java 对接与文件示例](https://github.com/j-z10/pygmssl/blob/main/docs/api.md#040-新接口) 和 [信封规范](https://github.com/j-z10/pygmssl/blob/main/docs/envelope.md)。
+
 ## More examples · 更多示例
 
 | Task | Python API |

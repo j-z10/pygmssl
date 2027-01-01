@@ -1,6 +1,7 @@
 import base64
 import os
 import textwrap
+from enum import StrEnum
 
 from . import _native
 from .exceptions import GmSSLException
@@ -12,6 +13,32 @@ SM2_MIN_PLAINTEXT_SIZE = 1
 SM2_MAX_PLAINTEXT_SIZE = 255
 SM2_MIN_CIPHERTEXT_SIZE = 45
 SM2_MAX_CIPHERTEXT_SIZE = 366
+
+
+class CiphertextFormat(StrEnum):
+    DER = "DER"
+    C1C3C2 = "C1C3C2"
+    C1C2C3 = "C1C2C3"
+
+
+def convert_ciphertext(data: bytes, source: str, target: str) -> bytes:
+    """Convert SM2 ciphertext without a key. Raw C1 includes the 04 prefix."""
+    source, target = CiphertextFormat(source), CiphertextFormat(target)
+    if not isinstance(data, bytes):
+        raise TypeError("expected ciphertext bytes")
+    if source == CiphertextFormat.DER:
+        raw = _native.ciphertext_der(data, False)
+        der = data
+    else:
+        if not 98 <= len(data) <= 97 + SM2_MAX_PLAINTEXT_SIZE:
+            raise ValueError("invalid raw SM2 ciphertext length")
+        raw = data if source == CiphertextFormat.C1C3C2 else data[:65] + data[-32:] + data[65:-32]
+        der = _native.ciphertext_der(raw, True)
+    if target == CiphertextFormat.DER:
+        return der
+    if target == CiphertextFormat.C1C2C3:
+        return raw[:65] + raw[97:] + raw[65:97]
+    return raw
 
 
 class SM2:
@@ -85,10 +112,14 @@ class SM2:
         except RuntimeError as exc:
             raise GmSSLException(str(exc)) from exc
 
-    def encrypt(self, data: bytes) -> bytes:
-        return self._crypt(data, False)
+    def encrypt(self, data: bytes, *, format: str = "DER") -> bytes:
+        target = CiphertextFormat(format)
+        der = self._crypt(data, False)
+        return der if target == CiphertextFormat.DER else convert_ciphertext(der, "DER", target)
 
-    def decrypt(self, data: bytes) -> bytes:
+    def decrypt(self, data: bytes, *, format: str = "DER") -> bytes:
+        if CiphertextFormat(format) != CiphertextFormat.DER:
+            data = convert_ciphertext(data, format, "DER")
         return self._crypt(data, True)
 
     def _export_pem(self, label: str, *args: bytes) -> bytes:
