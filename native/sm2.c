@@ -1,0 +1,181 @@
+#define PY_SSIZE_T_CLEAN
+#include <Python.h>
+#include <gmssl/sm2.h>
+#include <gmssl/mem.h>
+#include <string.h>
+
+typedef struct { SM2_KEY value; int private_part; } Key;
+
+static void key_free(PyObject *cap) {
+    Key *key = PyCapsule_GetPointer(cap, "pygmssl.key");
+    gmssl_secure_clear(key, sizeof(*key));
+    PyMem_Free(key);
+}
+
+static Key *get_key(PyObject *cap, int private_part) {
+    Key *key = PyCapsule_GetPointer(cap, "pygmssl.key");
+    if (key && private_part && !key->private_part) {
+        PyErr_SetString(PyExc_ValueError, "private key required");
+        return NULL;
+    }
+    return key;
+}
+
+static PyObject *key_new(PyObject *self, PyObject *args) {
+    const uint8_t *data = NULL;
+    Py_ssize_t n = 0;
+    if (!PyArg_ParseTuple(args, "|y#", &data, &n)) return NULL;
+    Key *key = PyMem_Calloc(1, sizeof(*key));
+    if (!key) return PyErr_NoMemory();
+    PyObject *cap = PyCapsule_New(key, "pygmssl.key", key_free);
+    if (!cap) { PyMem_Free(key); return NULL; }
+    int ok = 0;
+    if (!data) {
+        ok = sm2_key_generate(&key->value);
+    } else if (n == 32) {
+        sm2_z256_t scalar;
+        sm2_z256_from_bytes(scalar, data);
+        ok = sm2_key_set_private_key(&key->value, scalar);
+        gmssl_secure_clear(scalar, sizeof(scalar));
+    } else if (n == 64) {
+        ok = sm2_z256_point_from_bytes(&key->value.public_key, data);
+    }
+    if (ok != 1) {
+        Py_DECREF(cap);
+        return PyErr_Format(PyExc_ValueError, "invalid SM2 key");
+    }
+    key->private_part = n != 64;
+    return cap;
+}
+
+static PyObject *key_bytes(PyObject *self, PyObject *args) {
+    PyObject *cap;
+    int priv;
+    if (!PyArg_ParseTuple(args, "Op", &cap, &priv)) return NULL;
+    Key *key = get_key(cap, priv);
+    if (!key) return NULL;
+    uint8_t out[64];
+    if (priv) sm2_z256_to_bytes(key->value.private_key, out);
+    else if (sm2_z256_point_to_bytes(&key->value.public_key, out) != 1)
+        return PyErr_Format(PyExc_ValueError, "invalid public key");
+    PyObject *result = PyBytes_FromStringAndSize((char *)out, priv ? 32 : 64);
+    gmssl_secure_clear(out, sizeof(out));
+    return result;
+}
+
+static PyObject *key_encode(PyObject *self, PyObject *args) {
+    PyObject *cap;
+    const char *password = NULL;
+    Py_ssize_t n = 0;
+    if (!PyArg_ParseTuple(args, "O|y#", &cap, &password, &n)) return NULL;
+    if (password && memchr(password, 0, n))
+        return PyErr_Format(PyExc_ValueError, "embedded NUL in password");
+    Key *key = get_key(cap, password != NULL);
+    if (!key) return NULL;
+    uint8_t der[4096], *p = der;
+    size_t len = 0;
+    int ok = password ? sm2_private_key_info_encrypt_to_der(&key->value, password, &p, &len)
+                      : sm2_public_key_info_to_der(&key->value, &p, &len);
+    if (ok != 1) return PyErr_Format(PyExc_ValueError, "SM2 export failed");
+    return PyBytes_FromStringAndSize((char *)der, len);
+}
+
+static PyObject *key_decode(PyObject *self, PyObject *args) {
+    const char *password = NULL;
+    const uint8_t *p, *attrs = NULL;
+    Py_ssize_t n, passlen = 0;
+    if (!PyArg_ParseTuple(args, "y#|y#", &p, &n, &password, &passlen)) return NULL;
+    if (password && memchr(password, 0, passlen))
+        return PyErr_Format(PyExc_ValueError, "embedded NUL in password");
+    SM2_KEY key = {0};
+    size_t len = n, attrlen = 0;
+    int ok = password ? sm2_private_key_info_decrypt_from_der(&key, &attrs, &attrlen, password, &p, &len)
+                      : sm2_public_key_info_from_der(&key, &p, &len);
+    uint8_t out[64];
+    PyObject *result = NULL;
+    if (ok == 1 && !len) {
+        if (password) sm2_z256_to_bytes(key.private_key, out);
+        else ok = sm2_z256_point_to_bytes(&key.public_key, out);
+        if (ok == 1) result = PyBytes_FromStringAndSize((char *)out, password ? 32 : 64);
+    }
+    gmssl_secure_clear(out, sizeof(out));
+    gmssl_secure_clear(&key, sizeof(key));
+    if (!result && !PyErr_Occurred()) PyErr_SetString(PyExc_ValueError, "invalid SM2 PEM or password");
+    return result;
+}
+
+static PyObject *compute_z(PyObject *self, PyObject *args) {
+    PyObject *cap;
+    const char *id;
+    Py_ssize_t n;
+    if (!PyArg_ParseTuple(args, "Oy#", &cap, &id, &n)) return NULL;
+    Key *key = get_key(cap, 0);
+    if (!key) return NULL;
+    uint8_t out[32];
+    if (!n || n > SM2_MAX_ID_LENGTH || sm2_compute_z(out, &key->value.public_key, id, n) != 1)
+        return PyErr_Format(PyExc_ValueError, "invalid SM2 ID");
+    return PyBytes_FromStringAndSize((char *)out, sizeof(out));
+}
+
+static PyObject *signature(PyObject *self, PyObject *args) {
+    PyObject *cap;
+    const char *id;
+    const uint8_t *msg, *sig = NULL;
+    Py_ssize_t n, idlen, siglen = 0;
+    if (!PyArg_ParseTuple(args, "Oy#y#|y#", &cap, &msg, &n, &id, &idlen, &sig, &siglen)) return NULL;
+    Key *key = get_key(cap, sig == NULL);
+    if (!key) return NULL;
+    if (!idlen || idlen > SM2_MAX_ID_LENGTH)
+        return PyErr_Format(PyExc_ValueError, "invalid SM2 ID");
+    if (sig) {
+        SM2_VERIFY_CTX ctx;
+        if (sm2_verify_init(&ctx, &key->value, id, idlen) != 1 ||
+            (n && sm2_verify_update(&ctx, msg, n) != 1))
+            return PyErr_Format(PyExc_RuntimeError, "SM2 verifier initialization failed");
+        return PyBool_FromLong(sm2_verify_finish(&ctx, sig, siglen) == 1);
+    }
+    SM2_SIGN_CTX ctx;
+    uint8_t out[SM2_MAX_SIGNATURE_SIZE];
+    size_t len = 0;
+    int ok;
+    Py_BEGIN_ALLOW_THREADS
+    ok = sm2_sign_init(&ctx, &key->value, id, idlen) == 1 &&
+         (!n || sm2_sign_update(&ctx, msg, n) == 1) &&
+         sm2_sign_finish(&ctx, out, &len) == 1;
+    gmssl_secure_clear(&ctx, sizeof(ctx));
+    Py_END_ALLOW_THREADS
+    if (!ok) return PyErr_Format(PyExc_RuntimeError, "SM2 signing failed");
+    return PyBytes_FromStringAndSize((char *)out, len);
+}
+
+static PyObject *sm2_cipher(PyObject *self, PyObject *args) {
+    PyObject *cap;
+    const uint8_t *data;
+    Py_ssize_t n;
+    int decrypt;
+    if (!PyArg_ParseTuple(args, "Oy#p", &cap, &data, &n, &decrypt)) return NULL;
+    Key *key = get_key(cap, decrypt);
+    if (!key) return NULL;
+    if (decrypt ? (n < SM2_MIN_CIPHERTEXT_SIZE || n > SM2_MAX_CIPHERTEXT_SIZE)
+                : (n < SM2_MIN_PLAINTEXT_SIZE || n > SM2_MAX_PLAINTEXT_SIZE))
+        return PyErr_Format(PyExc_ValueError, "invalid SM2 input length");
+    uint8_t out[SM2_MAX_CIPHERTEXT_SIZE];
+    size_t len = 0;
+    int ok = decrypt ? sm2_decrypt(&key->value, data, n, out, &len)
+                     : sm2_encrypt(&key->value, data, n, out, &len);
+    PyObject *result = ok == 1 ? PyBytes_FromStringAndSize((char *)out, len)
+                               : PyErr_Format(PyExc_RuntimeError, "SM2 operation failed");
+    gmssl_secure_clear(out, sizeof(out));
+    return result;
+}
+
+PyMethodDef key_methods[] = {
+    {"key_new", key_new, METH_VARARGS, NULL},
+    {"key_bytes", key_bytes, METH_VARARGS, NULL},
+    {"key_encode", key_encode, METH_VARARGS, NULL},
+    {"key_decode", key_decode, METH_VARARGS, NULL},
+    {"compute_z", compute_z, METH_VARARGS, NULL},
+    {"signature", signature, METH_VARARGS, NULL},
+    {"sm2_cipher", sm2_cipher, METH_VARARGS, NULL},
+    {NULL}
+};

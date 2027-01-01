@@ -1,4 +1,4 @@
-#!/bin/bash
-
-rm -rf ./.venv
-poetry install --sync --with dev,test
+#!/bin/sh
+set -eu
+python -m venv .venv
+.venv/bin/python -m pip install -e ".[test]"

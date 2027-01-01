@@ -1,40 +1,29 @@
-[tool.poetry]
-name = "pygmssl"
-version = "0.1.3"
-description = "A Python ctypes implementation of GmSSLv3.1.1"
-license = "MIT"
-authors = ["Zhang Jie <zhangj_10ujs@foxmail.com>"]
-maintainers = ["Zhang Jie <zhangj_10ujs@foxmail.com>"]
-readme = "README.md"
-homepage = "https://github.com/j-z10/pygmssl"
-keywords=["国密", "GmSSL", "gmssl", "sm2", "sm3", "sm4"]
-classifiers = [
-    "Development Status :: 3 - Alpha",
-    "Programming Language :: Python :: 3",
-    "License :: OSI Approved :: MIT License",
-    "Operating System :: OS Independent",
-]
-packages = [
-    { include = "pygmssl", from = "src" },
-]
-
-[tool.poetry.dependencies]
-python = "^3.11"
-pycryptodomex = "^3.20.0"
-
-[tool.poetry.group.dev.dependencies]
-autopep8 = "^2.3.0"
-isort = "^5.13.2"
-flake8 = "^7.1.0"
-ipython = "^8.22.2"
-
-[tool.poetry.group.test.dependencies]
-pytest = "^8.3.1"
-pytest-cov = "^5.0.0"
-
 [build-system]
-requires = ["poetry-core"]
-build-backend = "poetry.core.masonry.api"
+requires = ["scikit-build-core>=0.11"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "pygmssl"
+version = "0.2.0"
+description = "Native Python bindings for GmSSL 3.2.0"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT AND Apache-2.0"
+authors = [{name = "Zhang Jie"}]
+dependencies = ["pycryptodomex>=3.20,<4"]
+keywords = ["国密", "GmSSL", "SM2", "SM3", "SM4"]
+
+[project.urls]
+Homepage = "https://github.com/j-z10/pygmssl"
+
+[project.optional-dependencies]
+test = ["pytest>=8", "pytest-cov>=5", "flake8>=7"]
+
+[tool.scikit-build]
+wheel.py-api = "cp311"
+wheel.packages = ["src/pygmssl"]
+cmake.version = ">=3.26"
+sdist.include = ["native/*.c", "CMakeLists.txt"]
 
 [tool.autopep8]
 indent_size = 4
@@ -46,3 +35,10 @@ aggressive = 3
 
 [tool.isort]
 max_line_length = 120
+[tool.cibuildwheel]
+build = "cp311-manylinux_* cp311-macosx_* cp311-win_amd64"
+test-requires = ["pytest"]
+test-command = "python -m pytest -q {project}/tests"
+
+[tool.cibuildwheel.macos]
+environment = { MACOSX_DEPLOYMENT_TARGET = "11.0" }

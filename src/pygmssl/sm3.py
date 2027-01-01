@@ -1,7 +1,4 @@
-from ctypes import byref, c_uint8, c_size_t, c_uint32, c_uint64, Structure, c_char_p
-from typing import Optional
-
-from ._gm import _gm
+from . import _native
 
 SM3_DIGEST_SIZE = 32
 SM3_BLOCK_SIZE = 64
@@ -9,33 +6,22 @@ SM3_STATE_WORDS = 8
 SM3_HMAC_SIZE = SM3_DIGEST_SIZE
 
 
-class _SM3CTX(Structure):
-    _fields_ = [
-        ('digest', c_uint32 * SM3_STATE_WORDS),
-        ('nblocks', c_uint64),
-        ('block', c_uint8 * SM3_BLOCK_SIZE),
-        ('num', c_size_t),
-    ]
-
-
-class SM3:
-    def __init__(self, data: Optional[bytes] = None):
-        self._sm3_ctx = _SM3CTX()
-        _gm.sm3_init(byref(self._sm3_ctx))
-        if data is not None:
-            self.update(data)
-
+class _Digest:
     def update(self, data: bytes):
-        if data:
-            _gm.sm3_update(byref(self._sm3_ctx), c_char_p(data), c_size_t(len(data)))
+        _native.hash_update(self._ctx, data)
 
     def digest(self) -> bytes:
-        dst = (c_uint8 * 32)()
-        _gm.sm3_finish(byref(self._sm3_ctx), byref(dst))
-        return bytes(dst)
+        return _native.hash_digest(self._ctx)
 
     def hexdigest(self) -> str:
         return self.digest().hex()
+
+
+class SM3(_Digest):
+    def __init__(self, data: bytes | None = None):
+        self._ctx = _native.hash_new()
+        if data is not None:
+            self.update(data)
 
     @classmethod
     def hash_with_sm2(cls, data: bytes, pub_key: bytes, id: bytes | None = None) -> 'SM3':
@@ -47,28 +33,8 @@ class SM3:
         return s3
 
 
-class _SM3HMACCTX(Structure):
-    _fields_ = [
-        ('sm3ctx', _SM3CTX),
-        ('key', c_uint8 * SM3_BLOCK_SIZE),
-    ]
-
-
-class SM3HMAC:
+class SM3HMAC(_Digest):
     def __init__(self, key: bytes, data: bytes | None = None):
-        self._ctx = _SM3HMACCTX()
-        _gm.sm3_hmac_init(byref(self._ctx), c_char_p(key), len(key))
-        if data:
+        self._ctx = _native.hash_new(key)
+        if data is not None:
             self.update(data)
-
-    def update(self, data: bytes):
-        if data:
-            _gm.sm3_hmac_update(byref(self._ctx), c_char_p(data), c_size_t(len(data)))
-
-    def digest(self) -> bytes:
-        dst = (c_uint8 * 32)()
-        _gm.sm3_hmac_finish(byref(self._ctx), byref(dst))
-        return bytes(dst)
-
-    def hexdigest(self) -> str:
-        return self.digest().hex()
