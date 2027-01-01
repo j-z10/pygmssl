@@ -12,5 +12,5 @@ def get_gmssl_version_num() -> int:
     return _native.VERSION_NUM
 
 
-VERSION = __version__ = '0.2.0'
+VERSION = __version__ = '0.2.1'
 __all__ = ['SM2', 'SM3', 'SM4', 'get_gmssl_version_str', 'get_gmssl_version_num', 'VERSION', '__version__']

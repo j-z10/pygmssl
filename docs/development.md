@@ -9,12 +9,18 @@
 3. [module.c](../native/module.c) 注册模块并实现摘要接口。[sm2.c](../native/sm2.c) 和 [sm4.c](../native/sm4.c) 调用上游 API。链接后生成 _native.abi3.so 或 Windows 的 _native.pyd。
 4. wheel 将扩展和上游许可证放进 pygmssl 目录。安装 wheel 时不用访问 GmSSL 源码仓库。升级上游需要同步更新下载地址、校验值、版本断言和文档，并重新构建。
 
+## 依赖范围
+
+- 0.2.1 源码的默认安装没有第三方 Python 运行时依赖。SM2 的 DER 与 64 字节签名转换使用静态链接的 GmSSL。0.2.0 仍依赖 pycryptodomex。
+- 构建由 scikit-build-core 管理，按需准备 CMake 和 Ninja。预编译 wheel 用户无需安装这些工具。
+- test 额外依赖包含 pytest 和 pytest-cov，lint 包含 flake8。gcovr 只用于原生覆盖率，Java 环境只用于互操作测试。
+
 ## 本地开发
 
 在仓库根目录激活[虚拟环境](install.md)，运行：
 
 ```bash
-python -m pip install ".[test]"
+python -m pip install ".[test,lint]"
 python -m flake8 src tests scripts
 python -m pytest -q
 python -c "from pygmssl import _native; print(_native.__file__)"
@@ -51,6 +57,6 @@ macOS + Apple Clang 可给 gcovr 增加 `--gcov-executable 'xcrun llvm-cov gcov'
 [打包工作流](../.github/workflows/python-publish.yml) 在 PR 和正式 Release 上运行。PR 不上传到 PyPI。
 
 - cibuildwheel 在五个平台构建和安装测试，abi3audit 验证稳定 ABI。
-- validate 检查源码包、五个平台的 wheel、内置许可、扩展、版本和元数据。Linux 3.14 分别安装 abi3 wheel 和源码包运行测试。
+- validate 检查源码包、五个平台的 wheel、内置许可、扩展、版本和元数据。Linux 3.14 先在新环境关闭包索引验证独立安装，再分别安装 abi3 wheel 和源码包运行测试。
 - 发布前同步 pyproject.toml 与 src/pygmssl/__init__.py 版本。正式 Release 标签应为 v 加版本号。deploy 只下载并上传 validate 已检查的文件。
 - 上传完成后在新虚拟环境中按[用户安装流程](install.md)核对版本和签名示例。
