@@ -105,3 +105,41 @@ class TestSM2(TestCase):
         with self.assertRaises(Exception):
             pem = obj.export_private_key_to_encrypted_pem(password)
             SM2.import_private_key_from_encrypted_pem(pem, b'wrong-password')
+
+
+def test_private_only_signer():
+    signer = SM2(pri_key=test_pri_key)
+    verifier = SM2(pub_key=test_pub_key)
+    assert signer.pub_key == verifier.pub_key
+    for raw in (False, True):
+        sig = signer.sign(b'hello', asn1=raw)
+        assert verifier.verify(b'hello', sig, asn1=raw)
+
+
+def test_key_updates():
+    import pytest
+
+    first = SM2.generate_new_pair()
+    second = SM2.generate_new_pair()
+    with pytest.raises(ValueError):
+        SM2(first.pub_key, second.pri_key)
+    with pytest.raises(ValueError):
+        first.set_pub(second.pub_key)
+    old_pub = first.pub_key
+    with pytest.raises(ValueError):
+        first.set_pri(bytes(32))
+    assert first.pub_key == old_pub
+    first.set_pri(second.pri_key)
+    assert first.pub_key == second.pub_key
+
+
+def test_invalid_id():
+    import pytest
+
+    key = SM2.generate_new_pair()
+    sig = key.sign(b'test')
+    for invalid in (b'', b'x' * 8192):
+        with pytest.raises(ValueError):
+            key.sign(b'test', id=invalid)
+        with pytest.raises(ValueError):
+            key.verify(b'test', sig, id=invalid)
