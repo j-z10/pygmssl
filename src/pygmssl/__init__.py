@@ -8,7 +8,7 @@ def get_gmssl_version_str() -> str:
     return _gm.gmssl_version_str().decode('utf-8')
 
 
-def get_gmssl_version_num() -> str:
+def get_gmssl_version_num() -> int:
     return _gm.gmssl_version_num()
 
 

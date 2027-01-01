@@ -4,6 +4,12 @@
 A Python ctypes [GmSSL](https://github.com/guanzhi/GmSSL)v3.1.1 implementation
 =======
 
+[GmSSL v3.1.1 功能对照与后续计划](docs/gmssl-coverage.md)
+
+当前源码统一在内存中处理 SM2 PEM。错误的 PEM、密钥长度、IV 长度或分组长度会抛出
+`ValueError`。SM2 和 SM4 加解密的原生调用失败会抛出 `pygmssl.exceptions.GmSSLException`。
+SM4 目前只提供带填充的 CBC，未提供消息认证。
+
 ## INSTALL
 
 Use Python 3.11+ and the GmSSL v3.1.1 shared library. Installing the Python package alone
