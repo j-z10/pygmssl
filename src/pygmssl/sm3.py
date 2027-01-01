@@ -38,3 +38,18 @@ class SM3HMAC(_Digest):
         self._ctx = _native.hash_new(key)
         if data is not None:
             self.update(data)
+
+
+def kdf(data: bytes, length: int) -> bytes:
+    """SM3 counter KDF. Output length is in bytes."""
+    return _native.derive(0, data, b"", b"", length, 0)
+
+
+def hkdf(ikm: bytes, length: int, *, salt: bytes = b"", info: bytes = b"") -> bytes:
+    """HKDF extract and expand using HMAC-SM3."""
+    return _native.derive(1, ikm, salt, info, length, 0)
+
+
+def pbkdf2(password: bytes, salt: bytes, iterations: int, length: int = 32) -> bytes:
+    """PBKDF2-HMAC-SM3 with an explicit iteration count."""
+    return _native.derive(2, password, salt, b"", length, iterations)

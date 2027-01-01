@@ -1,3 +1,5 @@
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -45,3 +47,98 @@ def test_package_version_matches_metadata():
     from pygmssl import __version__
 
     assert __version__ == version("pygmssl")
+
+
+def test_capsule_types_are_not_interchangeable():
+    from pygmssl import _native
+
+    key = _native.key_new()
+    digest = _native.hash_new()
+    counter = _native.counter_new(bytes(16), bytes(16))
+    for func, args in [
+        (_native.hash_update, (key, b"abc")),
+        (_native.hash_digest, (counter,)),
+        (_native.counter_update, (digest,)),
+        (_native.stream_update, (counter, b"abc")),
+        (_native.stream_finish, (key,)),
+        (_native.compute_z, (digest, b"id")),
+        (_native.sm2_cipher, (counter, b"abc", False)),
+    ]:
+        with pytest.raises(ValueError):
+            func(*args)
+    _native.hash_update(digest, b"abc")
+    assert _native.hash_digest(digest) == SM3(b"abc").digest()
+
+
+def test_native_signature_stream_roles():
+    from pygmssl import _native
+
+    pair = _native.key_new()
+    signer = _native.stream_new(pair, b"id", False)
+    verifier = _native.stream_new(pair, b"id", True)
+    with pytest.raises(ValueError):
+        _native.stream_finish(signer, b"signature")
+    with pytest.raises(ValueError):
+        _native.stream_finish(verifier)
+    assert _native.stream_finish(verifier, _native.stream_finish(signer))
+
+
+def test_native_input_guards():
+    from pygmssl import _native
+
+    key = _native.key_new()
+    with pytest.raises(TypeError):
+        _native.ecdh(key)
+    with pytest.raises(TypeError):
+        _native.key_bytes(key)
+    with pytest.raises(ValueError):
+        _native.key_new(bytes(33))
+    with pytest.raises(ValueError):
+        _native.sm2_cipher(key, bytes(4096), True)
+    with pytest.raises(ValueError):
+        _native.aead(b"", bytes(12), b"", b"", False, False)
+    for mode in (-1, 3):
+        with pytest.raises(ValueError):
+            _native.derive(mode, b"input", b"", b"", 32, 0)
+    for mode in (-1, 4):
+        with pytest.raises(ValueError):
+            _native.transform(bytes(16), bytes(16), b"", mode, False)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="requires Linux address space accounting")
+def test_allocation_failure_preserves_ctr_stream():
+    # Limit only this child. Leave enough room for exceptions but not a second large buffer.
+    subprocess.run([sys.executable, "-I", "-c", """
+import os
+import resource
+from pygmssl import SM4, SM4GCM
+from pygmssl.sm4 import MOD
+from pygmssl.sm3 import kdf
+
+data = bytes(16 * 1024 * 1024)
+key = bytes(16)
+cipher = SM4(key, mode=MOD.CTR, iv=key)
+stream = cipher.encryptor()
+gcm = SM4GCM(key)
+operations = [
+    lambda: kdf(b"input", len(data)),
+    lambda: cipher.encrypt(data),
+    lambda: stream.update(data),
+    lambda: gcm.encrypt(bytes(12), data),
+    lambda: SM4(key, mode=MOD.CBC, iv=key).encrypt(data),
+]
+with open("/proc/self/statm") as stats:
+    size = int(stats.read().split()[0]) * os.sysconf("SC_PAGE_SIZE")
+original = resource.getrlimit(resource.RLIMIT_AS)
+resource.setrlimit(resource.RLIMIT_AS, (size + 4 * 1024 * 1024, original[1]))
+try:
+    for operation in operations:
+        try:
+            operation()
+        except MemoryError:
+            continue
+        raise AssertionError("expected allocation failure")
+finally:
+    resource.setrlimit(resource.RLIMIT_AS, original)
+assert stream.update(b"abc") + stream.finalize() == cipher.encrypt(b"abc")
+"""], check=True, timeout=30)

@@ -118,3 +118,56 @@ class SM2:
     @classmethod
     def import_public_key_from_pem(cls, pem: bytes) -> 'SM2':
         return cls(pub_key=cls._decode(pem, 'PUBLIC KEY'))
+
+    def export_public_key_to_der(self) -> bytes:
+        return _native.key_encode(self._key)
+
+    @classmethod
+    def import_public_key_from_der(cls, der: bytes) -> 'SM2':
+        return cls(pub_key=_native.key_decode(der))
+
+    def export_private_key_to_der(self, *, password: bytes | None) -> bytes:
+        """Export PKCS#8. Explicit password=None selects unencrypted DER."""
+        if password is None:
+            return _native.key_encode(self._key, b"", True)
+        if not password:
+            raise ValueError("use None explicitly for plaintext DER")
+        return _native.key_encode(self._key, password)
+
+    @classmethod
+    def import_private_key_from_der(cls, der: bytes, *, password: bytes | None) -> 'SM2':
+        if password is None:
+            return cls(pri_key=_native.key_decode(der, b"", True))
+        return cls(pri_key=_native.key_decode(der, password))
+
+    def ecdh(self, peer: 'SM2') -> bytes:
+        """Return the 32-byte shared secret, before protocol-specific key derivation."""
+        return _native.ecdh(self._key, peer._key)
+
+    def signer(self, id: bytes = SM2_DEFAULT_ID, asn1: bool = False) -> 'Signer':
+        return Signer(_native.stream_new(self._key, id, False), asn1)
+
+    def verifier(self, id: bytes = SM2_DEFAULT_ID, asn1: bool = False) -> 'Verifier':
+        return Verifier(_native.stream_new(self._key, id, True), asn1)
+
+
+class _Stream:
+    def __init__(self, context, raw: bool):
+        self._context = context
+        self._raw = raw
+
+    def update(self, data: bytes) -> None:
+        _native.stream_update(self._context, data)
+
+
+class Signer(_Stream):
+    def finalize(self) -> bytes:
+        signature = _native.stream_finish(self._context)
+        return _native.signature_to_raw(signature) if self._raw else signature
+
+
+class Verifier(_Stream):
+    def finalize(self, signature: bytes) -> bool:
+        if self._raw:
+            signature = _native.signature_to_der(signature)
+        return _native.stream_finish(self._context, signature)

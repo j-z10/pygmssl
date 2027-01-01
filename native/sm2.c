@@ -67,29 +67,36 @@ static PyObject *key_encode(PyObject *self, PyObject *args) {
     PyObject *cap;
     const char *password = NULL;
     Py_ssize_t n = 0;
-    if (!PyArg_ParseTuple(args, "O|y#", &cap, &password, &n)) return NULL;
+    int plain = 0;
+    if (!PyArg_ParseTuple(args, "O|y#p", &cap, &password, &n, &plain)) return NULL;
     if (password && memchr(password, 0, n))
         return PyErr_Format(PyExc_ValueError, "embedded NUL in password");
+    // The plain flag is positional and requires the password slot (empty bytes).
     Key *key = get_key(cap, password != NULL);
     if (!key) return NULL;
     uint8_t der[4096], *p = der;
     size_t len = 0;
-    int ok = password ? sm2_private_key_info_encrypt_to_der(&key->value, password, &p, &len)
+    int ok = plain ? sm2_private_key_info_to_der(&key->value, &p, &len)
+             : password ? sm2_private_key_info_encrypt_to_der(&key->value, password, &p, &len)
                       : sm2_public_key_info_to_der(&key->value, &p, &len);
-    if (ok != 1) return PyErr_Format(PyExc_ValueError, "SM2 export failed");
-    return PyBytes_FromStringAndSize((char *)der, len);
+    PyObject *result = ok == 1 ? PyBytes_FromStringAndSize((char *)der, len)
+                               : PyErr_Format(PyExc_ValueError, "SM2 export failed");
+    gmssl_secure_clear(der, sizeof(der));
+    return result;
 }
 
 static PyObject *key_decode(PyObject *self, PyObject *args) {
     const char *password = NULL;
     const uint8_t *p, *attrs = NULL;
     Py_ssize_t n, passlen = 0;
-    if (!PyArg_ParseTuple(args, "y#|y#", &p, &n, &password, &passlen)) return NULL;
+    int plain = 0;
+    if (!PyArg_ParseTuple(args, "y#|y#p", &p, &n, &password, &passlen, &plain)) return NULL;
     if (password && memchr(password, 0, passlen))
         return PyErr_Format(PyExc_ValueError, "embedded NUL in password");
     SM2_KEY key = {0};
     size_t len = n, attrlen = 0;
-    int ok = password ? sm2_private_key_info_decrypt_from_der(&key, &attrs, &attrlen, password, &p, &len)
+    int ok = plain ? sm2_private_key_info_from_der(&key, &attrs, &attrlen, &p, &len)
+             : password ? sm2_private_key_info_decrypt_from_der(&key, &attrs, &attrlen, password, &p, &len)
                       : sm2_public_key_info_from_der(&key, &p, &len);
     uint8_t out[64];
     PyObject *result = NULL;
@@ -100,7 +107,7 @@ static PyObject *key_decode(PyObject *self, PyObject *args) {
     }
     gmssl_secure_clear(out, sizeof(out));
     gmssl_secure_clear(&key, sizeof(key));
-    if (!result && !PyErr_Occurred()) PyErr_SetString(PyExc_ValueError, "invalid SM2 PEM or password");
+    if (!result && !PyErr_Occurred()) PyErr_SetString(PyExc_ValueError, "invalid SM2 key encoding or password");
     return result;
 }
 
@@ -200,7 +207,94 @@ static PyObject *sm2_cipher(PyObject *self, PyObject *args) {
     return result;
 }
 
+static PyObject *ecdh(PyObject *self, PyObject *args) {
+    PyObject *local, *peer;
+    if (!PyArg_ParseTuple(args, "OO", &local, &peer)) return NULL;
+    Key *a = get_key(local, 1);
+    if (!a) return NULL;
+    Key *b = get_key(peer, 0);
+    if (!b) return NULL;
+    uint8_t secret[32];
+    int ok = sm2_do_ecdh(&a->value, &b->value, secret);
+    PyObject *result = ok == 1 ? PyBytes_FromStringAndSize((char *)secret, sizeof(secret))
+                               : PyErr_Format(PyExc_RuntimeError, "SM2 ECDH failed");
+    gmssl_secure_clear(secret, sizeof(secret));
+    return result;
+}
+
+typedef struct {
+    int verify, done;
+    union { SM2_SIGN_CTX sign; SM2_VERIFY_CTX verify; } state;
+} SignatureStream;
+
+static void stream_free(PyObject *cap) {
+    SignatureStream *s = PyCapsule_GetPointer(cap, "pygmssl.signature");
+    gmssl_secure_clear(s, sizeof(*s));
+    PyMem_Free(s);
+}
+
+static PyObject *stream_new(PyObject *self, PyObject *args) {
+    PyObject *cap;
+    const char *id;
+    Py_ssize_t n;
+    int verify;
+    if (!PyArg_ParseTuple(args, "Oy#p", &cap, &id, &n, &verify)) return NULL;
+    Key *key = get_key(cap, !verify);
+    if (!key) return NULL;
+    if (!n || n > SM2_MAX_ID_LENGTH) return PyErr_Format(PyExc_ValueError, "invalid SM2 ID");
+    SignatureStream *s = PyMem_Calloc(1, sizeof(*s));
+    if (!s) return PyErr_NoMemory();
+    PyObject *obj = PyCapsule_New(s, "pygmssl.signature", stream_free);
+    if (!obj) { PyMem_Free(s); return NULL; }
+    s->verify = verify;
+    int ok = verify ? sm2_verify_init(&s->state.verify, &key->value, id, n)
+                    : sm2_sign_init(&s->state.sign, &key->value, id, n);
+    if (ok != 1) {
+        Py_DECREF(obj);
+        return PyErr_Format(PyExc_RuntimeError, "SM2 initialization failed");
+    }
+    return obj;
+}
+
+static PyObject *stream_update(PyObject *self, PyObject *args) {
+    PyObject *cap;
+    const uint8_t *data;
+    Py_ssize_t n;
+    if (!PyArg_ParseTuple(args, "Oy#", &cap, &data, &n)) return NULL;
+    SignatureStream *s = PyCapsule_GetPointer(cap, "pygmssl.signature");
+    if (!s) return NULL;
+    if (s->done) return PyErr_Format(PyExc_ValueError, "stream already finalized");
+    int ok = s->verify ? sm2_verify_update(&s->state.verify, data, n)
+                       : sm2_sign_update(&s->state.sign, data, n);
+    if (ok != 1) return PyErr_Format(PyExc_RuntimeError, "SM2 update failed");
+    Py_RETURN_NONE;
+}
+
+static PyObject *stream_finish(PyObject *self, PyObject *args) {
+    PyObject *cap;
+    const uint8_t *sig = NULL;
+    Py_ssize_t n = 0;
+    if (!PyArg_ParseTuple(args, "O|y#", &cap, &sig, &n)) return NULL;
+    SignatureStream *s = PyCapsule_GetPointer(cap, "pygmssl.signature");
+    if (!s) return NULL;
+    if (s->done || (sig != NULL) != s->verify)
+        return PyErr_Format(PyExc_ValueError, "finalized stream or invalid signature argument");
+    s->done = 1;
+    uint8_t out[SM2_MAX_SIGNATURE_SIZE];
+    size_t len = 0;
+    int ok = s->verify ? sm2_verify_finish(&s->state.verify, sig, n)
+                       : sm2_sign_finish(&s->state.sign, out, &len);
+    gmssl_secure_clear(&s->state, sizeof(s->state));
+    if (s->verify) return PyBool_FromLong(ok == 1);
+    if (ok != 1) return PyErr_Format(PyExc_RuntimeError, "SM2 signing failed");
+    return PyBytes_FromStringAndSize((char *)out, len);
+}
+
 PyMethodDef key_methods[] = {
+    {"ecdh", ecdh, METH_VARARGS, NULL},
+    {"stream_new", stream_new, METH_VARARGS, NULL},
+    {"stream_update", stream_update, METH_VARARGS, NULL},
+    {"stream_finish", stream_finish, METH_VARARGS, NULL},
     {"key_new", key_new, METH_VARARGS, NULL},
     {"key_bytes", key_bytes, METH_VARARGS, NULL},
     {"key_encode", key_encode, METH_VARARGS, NULL},

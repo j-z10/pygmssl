@@ -4,14 +4,14 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "pygmssl"
-version = "0.2.1"
-description = "Python bindings for GmSSL: SM2 signatures and encryption, SM3, HMAC-SM3 and SM4-CBC with native wheels"
+version = "0.3.0"
+description = "Python bindings for GmSSL: SM2, X.509, SM3, HMAC-SM3, SM4-GCM, CCM and CBC with native wheels"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT AND Apache-2.0"
 authors = [{name = "Zhang Jie"}]
 dependencies = []
-keywords = ["gmssl", "sm2", "sm3", "sm4", "hmac-sm3", "sm4-cbc", "cryptography", "国密", "签名验签"]
+keywords = ["gmssl", "sm2", "sm3", "sm4", "hmac-sm3", "sm4-cbc", "sm4-gcm", "sm4-ccm", "x509", "hkdf", "cryptography", "国密", "签名验签"]
 classifiers = [
     "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.11",
