@@ -26,11 +26,8 @@ class SM3:
             self.update(data)
 
     def update(self, data: bytes):
-        buff = (c_uint8 * 4096)()
-        for i in range(0, len(data), 4096):
-            chunk = data[i:i + 4096]
-            buff[:len(chunk)] = chunk
-            _gm.sm3_update(byref(self._sm3_ctx), byref(buff), len(chunk))
+        if data:
+            _gm.sm3_update(byref(self._sm3_ctx), c_char_p(data), c_size_t(len(data)))
 
     def digest(self) -> bytes:
         dst = (c_uint8 * 32)()
@@ -65,11 +62,8 @@ class SM3HMAC:
             self.update(data)
 
     def update(self, data: bytes):
-        buff = (c_uint8 * 4096)()
-        for i in range(0, len(data), 4096):
-            chunk = data[i:i + 4096]
-            buff[:len(chunk)] = chunk
-            _gm.sm3_hmac_update(byref(self._ctx), byref(buff), len(chunk))
+        if data:
+            _gm.sm3_hmac_update(byref(self._ctx), c_char_p(data), c_size_t(len(data)))
 
     def digest(self) -> bytes:
         dst = (c_uint8 * 32)()

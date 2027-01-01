@@ -1,13 +1,13 @@
 import base64
-from ctypes import byref, c_uint8, c_size_t, Structure, c_char_p, pointer
+from ctypes import byref, c_uint8, c_size_t, Structure, c_char_p, pointer, POINTER
 import functools
-import tempfile
 import os
+import textwrap
 from typing import Callable, Literal, Concatenate, Self, ParamSpec, TypeVar
 
 from Cryptodome.Util.asn1 import DerSequence
 
-from ._gm import _gm, libc, win32
+from ._gm import _gm
 from .exceptions import GmSSLException
 from .sm3 import _SM3CTX
 
@@ -78,12 +78,12 @@ class SM2:
         self._has_pub = self._has_pri = True
 
     @staticmethod
-    def check(propery: Literal['_has_pri'] | Literal['_has_pub']):
+    def check(field: Literal['_has_pri'] | Literal['_has_pub']):
         def _func(fn: Callable[Concatenate[Self, P], R]):
             @functools.wraps(fn)
             def wrapper(self: Self, *args: P.args, **kwargs: P.kwargs) -> R:
-                if not getattr(self, propery):
-                    raise ValueError(f'{propery} not set')
+                if not getattr(self, field):
+                    raise ValueError(f'{field} not set')
                 return fn(self, *args, **kwargs)
             return wrapper
         return _func
@@ -118,12 +118,8 @@ class SM2:
         _sign_ctx = _SM2_SIGN_CTX()
         if _gm.sm2_sign_init(byref(_sign_ctx), byref(self._sm2_key), c_char_p(id), len(id)) != 1:
             raise ValueError('SM2 ID must contain 1 to 8191 bytes')
-        buff = (c_uint8 * 4096)()
-        for i in range(0, len(data), 4096):
-            chunk = data[i:i + 4096]
-            buff[:len(chunk)] = chunk
-            if _gm.sm2_sign_update(byref(_sign_ctx), byref(buff), len(chunk)) != 1:
-                raise GmSSLException('sm2_sign_update failed')
+        if data and _gm.sm2_sign_update(byref(_sign_ctx), c_char_p(data), c_size_t(len(data))) != 1:
+            raise GmSSLException('sm2_sign_update failed')
         sigdst = (c_uint8 * SM2_MAX_SIGNATURE_SIZE)()
         sigdst_len = c_size_t()
         if _gm.sm2_sign_finish(byref(_sign_ctx), byref(sigdst), byref(sigdst_len)) != 1:
@@ -148,162 +144,75 @@ class SM2:
         _verify_ctx = _SM2_SIGN_CTX()
         if _gm.sm2_verify_init(byref(_verify_ctx), byref(self._sm2_key), c_char_p(id), len(id)) != 1:
             raise ValueError('SM2 ID must contain 1 to 8191 bytes')
-        buff = (c_uint8 * 4096)()
-        for i in range(0, len(data), 4096):
-            chunk = data[i:i + 4096]
-            buff[:len(chunk)] = chunk
-            if _gm.sm2_verify_update(byref(_verify_ctx), byref(buff), len(chunk)) != 1:
-                raise GmSSLException('sm2_verify_update failed')
+        if data and _gm.sm2_verify_update(byref(_verify_ctx), c_char_p(data), c_size_t(len(data))) != 1:
+            raise GmSSLException('sm2_verify_update failed')
         ret = _gm.sm2_verify_finish(byref(_verify_ctx), c_char_p(sig), len(sig))
         return ret == 1
 
     @check('_has_pub')
     def encrypt(self, data: bytes) -> bytes:
-        if len(data) > SM2_MAX_PLAINTEXT_SIZE:
-            raise ValueError('to encrypt data\'s length must <= sm2.SM2_MIN_PLAINTEXT_SIZE')
-        buff = (c_uint8 * SM2_MAX_PLAINTEXT_SIZE)()
-        buff[:len(data)] = data
+        if not SM2_MIN_PLAINTEXT_SIZE <= len(data) <= SM2_MAX_PLAINTEXT_SIZE:
+            raise ValueError('invalid SM2 plaintext length')
         out = (c_uint8 * SM2_MAX_CIPHERTEXT_SIZE)()
         length = c_size_t()
-        _gm.sm2_encrypt(byref(self._sm2_key), byref(buff), len(data), byref(out), byref(length))
+        if _gm.sm2_encrypt(byref(self._sm2_key), c_char_p(data), len(data), byref(out), byref(length)) != 1:
+            raise GmSSLException('sm2_encrypt failed')
         return bytes(out[:length.value])
 
     @check('_has_pri')
     def decrypt(self, data: bytes) -> bytes:
-        if len(data) > SM2_MAX_CIPHERTEXT_SIZE:
-            raise ValueError('to decrypt data\'s length must <= sm2.SM2_MAX_CIPHERTEXT_SIZE')
-        buff = (c_uint8 * SM2_MAX_CIPHERTEXT_SIZE)()
-        buff[:len(data)] = data
+        if not SM2_MIN_CIPHERTEXT_SIZE <= len(data) <= SM2_MAX_CIPHERTEXT_SIZE:
+            raise ValueError('invalid SM2 ciphertext length')
         out = (c_uint8 * SM2_MAX_PLAINTEXT_SIZE)()
         length = c_size_t()
-        _gm.sm2_decrypt(byref(self._sm2_key), byref(buff), len(data), byref(out), byref(length))
+        if _gm.sm2_decrypt(byref(self._sm2_key), c_char_p(data), len(data), byref(out), byref(length)) != 1:
+            raise GmSSLException('sm2_decrypt failed')
         return bytes(out[:length.value])
 
-    def _export_encrypted_pri_to_der(self, password: bytes) -> bytes:
-        buff = (c_uint8 * 4096)()
-        length = c_size_t()
-        _gm.sm2_private_key_info_encrypt_to_der(byref(self._sm2_key), password, byref(pointer(buff)), byref(length))
-        return bytes(buff[:length.value])
-
-    def _export_pub_to_der(self) -> bytes:
-        buff = (c_uint8 * 4096)()
-        length = c_size_t()
-        _gm.sm2_public_key_info_to_der(byref(self._sm2_key), byref(pointer(buff)), byref(length))
-        return bytes(buff[:length.value])
-
-    def _nix_export_private_key_to_encrypted_pem(self, password: bytes) -> bytes:
-        with tempfile.NamedTemporaryFile(delete=False) as _tmp_f:
-            tmp_f_name = _tmp_f.name
-            fp = libc.fopen(tmp_f_name.encode('utf8'), b'wb')
-
-            assert _gm.sm2_private_key_info_encrypt_to_pem(byref(self._sm2_key), c_char_p(password), fp) == 1
-            libc.fclose(fp)
-            with open(tmp_f_name, 'rb') as f:
-                res = f.read()
-            return res
-
-    def _win_export_private_key_to_encrypted_pem(self, password: bytes) -> bytes:
-        der = self._export_encrypted_pri_to_der(password)
-        return self._pem_write(der, 'ENCRYPTED PRIVATE KEY')
-
-    def _nix_export_public_key_to_pem(self) -> bytes:
-        with tempfile.NamedTemporaryFile(delete=False) as _tmp_f:
-            tmp_f_name = _tmp_f.name
-            fp = libc.fopen(tmp_f_name.encode('utf8'), b'wb')
-            assert _gm.sm2_public_key_info_to_pem(byref(self._sm2_key), fp) == 1
-            libc.fclose(fp)
-            with open(tmp_f_name, 'rb') as f:
-                res = f.read()
-            return res
-
-    def _win_export_public_key_to_pem(self) -> bytes:
-        pub_der = self._export_pub_to_der()
-        return self._pem_write(pub_der, 'PUBLIC KEY')
-
-    def _pem_write(self, der: bytes, name: str) -> bytes:
-        data = base64.b64encode(der).decode('utf8')
-        prefix = f'-----BEGIN {name}-----'
-        suffix = f'-----END {name}-----'
-        tmp: list[str] = [prefix]
-        for i in range(0, len(data), 64):
-            chunk = data[i:i + 64]
-            tmp.append(chunk)
-        tmp.append(suffix)
-        return ''.join(_line + os.linesep for _line in tmp).encode('utf8')
-
-    @classmethod
-    def _nix_import_private_key_from_encrypted_pem(cls, pem: bytes, password: bytes) -> 'SM2':
-        with tempfile.NamedTemporaryFile(delete=False) as _tmp_f:
-            tmp_f_name = _tmp_f.name
-            with open(tmp_f_name, 'wb') as f:
-                f.write(pem)
-            fp = libc.fopen(tmp_f_name.encode('utf8'), b'rb')
-            obj = SM2()
-            assert _gm.sm2_private_key_info_decrypt_from_pem(byref(obj._sm2_key), c_char_p(password), fp) == 1
-            libc.fclose(fp)
-            obj._has_pri = obj._has_pub = True
-            return obj
-
-    @classmethod
-    def _nix_import_public_key_from_pem(cls, pem: bytes) -> 'SM2':
-        with tempfile.NamedTemporaryFile(delete=False) as _tmp_f:
-            tmp_f_name = _tmp_f.name
-            with open(tmp_f_name, 'wb') as f:
-                f.write(pem)
-            fp = libc.fopen(tmp_f_name.encode('utf8'), b'rb')
-            obj = SM2()
-            assert _gm.sm2_public_key_info_from_pem(byref(obj._sm2_key), fp) == 1
-            libc.fclose(fp)
-            obj._has_pub = True
-            return obj
-
-    @staticmethod
-    def _pem_read(pem: str, name: str) -> bytes:
-        tmp = pem.splitlines()
-        prefix = f'-----BEGIN {name}-----'
-        suffix = f'-----END {name}-----'
-        assert tmp[0] == prefix
-        assert tmp[-1] == suffix
-        mid = ''.join(tmp[1:-1])
-        return base64.b64decode((mid + ('=' * (-len(mid) % 4))).encode())
-
-    @classmethod
-    def _win_import_private_key_from_encrypted_pem(cls, pem: bytes, password: bytes) -> 'SM2':
-        der_data = cls._pem_read(pem.decode('utf8'), 'ENCRYPTED PRIVATE KEY')
-        obj = SM2()
-        attr = (c_uint8 * 4096)()
-        attr_len = c_size_t()
-        p = pointer(attr)
+    def _export_pem(self, label: str, encode: Callable, *args) -> bytes:
+        # GmSSL advances the output pointer. Keep the original buffer to read the DER.
         buf = (c_uint8 * 4096)()
-        buf[:len(der_data)] = der_data
-        buflen = c_size_t(len(der_data))
-        cp = pointer(buf)
-        assert _gm.sm2_private_key_info_decrypt_from_der(byref(obj._sm2_key), byref(
-            p), byref(attr_len), password, byref(cp), byref(buflen)) == 1
-        assert buflen.value == 0
-        obj._has_pri = obj._has_pub = True
-        return obj
+        cursor = pointer(buf)
+        length = c_size_t()
+        if encode(byref(self._sm2_key), *args, byref(cursor), byref(length)) != 1:
+            raise GmSSLException(f'cannot encode {label}')
+        body = base64.b64encode(bytes(buf[:length.value])).decode('ascii')
+        lines = [f'-----BEGIN {label}-----', *textwrap.wrap(body, 64), f'-----END {label}-----', '']
+        return os.linesep.join(lines).encode('ascii')
+
+    @check('_has_pri')
+    def export_private_key_to_encrypted_pem(self, password: bytes) -> bytes:
+        return self._export_pem('ENCRYPTED PRIVATE KEY', _gm.sm2_private_key_info_encrypt_to_der, c_char_p(password))
+
+    @check('_has_pub')
+    def export_public_key_to_pem(self) -> bytes:
+        return self._export_pem('PUBLIC KEY', _gm.sm2_public_key_info_to_der)
 
     @classmethod
-    def _win_import_public_key_from_pem(cls, pem: bytes) -> 'SM2':
-        der_data = cls._pem_read(pem.decode('utf8'), 'PUBLIC KEY')
-        obj = SM2()
-        buf = (c_uint8 * 4096)()
-        buf[:len(der_data)] = der_data
-        vlen = c_size_t(len(der_data))
-        cp = pointer(buf)
-        assert _gm.sm2_public_key_info_from_der(byref(obj._sm2_key), byref(cp), byref(vlen)) == 1
-        assert vlen.value == 0
+    def _import_pem(cls, pem: bytes, label: str, decode: Callable, *args) -> 'SM2':
+        lines = pem.strip().splitlines()
+        if (len(lines) < 3 or lines[0] != f'-----BEGIN {label}-----'.encode('ascii')
+                or lines[-1] != f'-----END {label}-----'.encode('ascii')):
+            raise ValueError(f'invalid {label} PEM')
+        der = base64.b64decode(b''.join(lines[1:-1]), validate=True)
+        cursor = c_char_p(der)
+        remaining = c_size_t(len(der))
+        obj = cls()
+        result = decode(byref(obj._sm2_key), *args, byref(cursor), byref(remaining))
+        if result != 1 or remaining.value:
+            raise ValueError(f'cannot decode {label}')
         obj._has_pub = True
         return obj
 
-    if win32:
-        export_public_key_to_pem = _win_export_public_key_to_pem
-        export_private_key_to_encrypted_pem = _win_export_private_key_to_encrypted_pem
-        import_public_key_from_pem = _win_import_public_key_from_pem
-        import_private_key_from_encrypted_pem = _win_import_private_key_from_encrypted_pem
-    else:
-        export_public_key_to_pem = _nix_export_public_key_to_pem
-        export_private_key_to_encrypted_pem = _nix_export_private_key_to_encrypted_pem
-        import_public_key_from_pem = _nix_import_public_key_from_pem
-        import_private_key_from_encrypted_pem = _nix_import_private_key_from_encrypted_pem
+    @classmethod
+    def import_private_key_from_encrypted_pem(cls, pem: bytes, password: bytes) -> 'SM2':
+        attrs = POINTER(c_uint8)()
+        attrs_len = c_size_t()
+        obj = cls._import_pem(pem, 'ENCRYPTED PRIVATE KEY', _gm.sm2_private_key_info_decrypt_from_der,
+                              byref(attrs), byref(attrs_len), c_char_p(password))
+        obj._has_pri = True
+        return obj
+
+    @classmethod
+    def import_public_key_from_pem(cls, pem: bytes) -> 'SM2':
+        return cls._import_pem(pem, 'PUBLIC KEY', _gm.sm2_public_key_info_from_der)
