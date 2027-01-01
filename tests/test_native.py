@@ -45,3 +45,59 @@ def test_package_version_matches_metadata():
     from pygmssl import __version__
 
     assert __version__ == version("pygmssl")
+
+
+def test_capsule_types_are_not_interchangeable():
+    from pygmssl import _native
+
+    key = _native.key_new()
+    digest = _native.hash_new()
+    counter = _native.counter_new(bytes(16), bytes(16))
+    for func, args in [
+        (_native.hash_update, (key, b"abc")),
+        (_native.hash_digest, (counter,)),
+        (_native.counter_update, (digest,)),
+        (_native.stream_update, (counter, b"abc")),
+        (_native.stream_finish, (key,)),
+        (_native.compute_z, (digest, b"id")),
+        (_native.sm2_cipher, (counter, b"abc", False)),
+    ]:
+        with pytest.raises(ValueError):
+            func(*args)
+    _native.hash_update(digest, b"abc")
+    assert _native.hash_digest(digest) == SM3(b"abc").digest()
+
+
+def test_native_signature_stream_roles():
+    from pygmssl import _native
+
+    pair = _native.key_new()
+    signer = _native.stream_new(pair, b"id", False)
+    verifier = _native.stream_new(pair, b"id", True)
+    with pytest.raises(ValueError):
+        _native.stream_finish(signer, b"signature")
+    with pytest.raises(ValueError):
+        _native.stream_finish(verifier)
+    assert _native.stream_finish(verifier, _native.stream_finish(signer))
+
+
+def test_native_input_guards():
+    from pygmssl import _native
+
+    key = _native.key_new()
+    with pytest.raises(TypeError):
+        _native.ecdh(key)
+    with pytest.raises(TypeError):
+        _native.key_bytes(key)
+    with pytest.raises(ValueError):
+        _native.key_new(bytes(33))
+    with pytest.raises(ValueError):
+        _native.sm2_cipher(key, bytes(4096), True)
+    with pytest.raises(ValueError):
+        _native.aead(b"", bytes(12), b"", b"", False, False)
+    for mode in (-1, 3):
+        with pytest.raises(ValueError):
+            _native.derive(mode, b"input", b"", b"", 32, 0)
+    for mode in (-1, 4):
+        with pytest.raises(ValueError):
+            _native.transform(bytes(16), bytes(16), b"", mode, False)
