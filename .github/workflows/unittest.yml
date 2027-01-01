@@ -79,7 +79,7 @@ jobs:
       run: |
         "C:/Program Files/GmSSL/bin" | Out-File -FilePath $env:GITHUB_PATH -Append
         mkdir build && cd build
-        cmake -G "NMake Makefiles" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 ..
+        cmake -G "NMake Makefiles" "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" ..
         nmake && nmake test && nmake install
     - name: Set DYLD_LIBRARY_PATH on MacOS
       if: startsWith(matrix.os, 'macos')
