@@ -2,8 +2,6 @@ import base64
 import os
 import textwrap
 
-from Cryptodome.Util.asn1 import DerSequence
-
 from . import _native
 from .exceptions import GmSSLException
 
@@ -69,16 +67,13 @@ class SM2:
             sig = _native.signature(self._key, data, id)
         except RuntimeError as exc:
             raise GmSSLException(str(exc)) from exc
-        if asn1:
-            r, s = DerSequence().decode(sig)
-            return r.to_bytes(32, 'big') + s.to_bytes(32, 'big')
-        return sig
+        return _native.signature_to_raw(sig) if asn1 else sig
 
     def verify(self, data: bytes, sig: bytes, id: bytes = SM2_DEFAULT_ID, asn1: bool = False) -> bool:
         if len(sig) == 64:
             if not asn1:
                 raise ValueError('when sig is 64 bytes, asn1 flag must be true')
-            sig = DerSequence([int.from_bytes(sig[:32], 'big'), int.from_bytes(sig[32:], 'big')]).encode()
+            sig = _native.signature_to_der(sig)
         try:
             return _native.signature(self._key, data, id, sig)
         except RuntimeError as exc:

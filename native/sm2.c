@@ -117,6 +117,37 @@ static PyObject *compute_z(PyObject *self, PyObject *args) {
     return PyBytes_FromStringAndSize((char *)out, sizeof(out));
 }
 
+// GmSSL uses DER signatures. The historical asn1=True API uses fixed-width r || s.
+static PyObject *signature_to_raw(PyObject *self, PyObject *args) {
+    const uint8_t *p;
+    Py_ssize_t n;
+    if (!PyArg_ParseTuple(args, "y#", &p, &n)) return NULL;
+    size_t remaining = n;
+    SM2_SIGNATURE sig;
+    if (n > SM2_MAX_SIGNATURE_SIZE ||
+        sm2_signature_from_der(&sig, &p, &remaining) != 1 || remaining)
+        return PyErr_Format(PyExc_ValueError, "invalid SM2 DER signature");
+    uint8_t raw[64];
+    memcpy(raw, sig.r, 32);
+    memcpy(raw + 32, sig.s, 32);
+    return PyBytes_FromStringAndSize((char *)raw, sizeof(raw));
+}
+
+static PyObject *signature_to_der(PyObject *self, PyObject *args) {
+    const uint8_t *raw;
+    Py_ssize_t n;
+    if (!PyArg_ParseTuple(args, "y#", &raw, &n)) return NULL;
+    if (n != 64) return PyErr_Format(PyExc_ValueError, "expected a 64-byte SM2 signature");
+    SM2_SIGNATURE sig;
+    memcpy(sig.r, raw, 32);
+    memcpy(sig.s, raw + 32, 32);
+    uint8_t der[SM2_MAX_SIGNATURE_SIZE], *p = der;
+    size_t len = 0;
+    if (sm2_signature_to_der(&sig, &p, &len) != 1)
+        return PyErr_Format(PyExc_ValueError, "cannot encode SM2 signature");
+    return PyBytes_FromStringAndSize((char *)der, len);
+}
+
 static PyObject *signature(PyObject *self, PyObject *args) {
     PyObject *cap;
     const char *id;
@@ -175,6 +206,8 @@ PyMethodDef key_methods[] = {
     {"key_encode", key_encode, METH_VARARGS, NULL},
     {"key_decode", key_decode, METH_VARARGS, NULL},
     {"compute_z", compute_z, METH_VARARGS, NULL},
+    {"signature_to_raw", signature_to_raw, METH_VARARGS, NULL},
+    {"signature_to_der", signature_to_der, METH_VARARGS, NULL},
     {"signature", signature, METH_VARARGS, NULL},
     {"sm2_cipher", sm2_cipher, METH_VARARGS, NULL},
     {NULL}

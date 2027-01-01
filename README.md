@@ -19,7 +19,8 @@ python -m pip install -U pygmssl
 python -c "import pygmssl as gm; print(gm.__version__, gm.get_gmssl_version_str())"
 ```
 
-0.2.0 的预期输出为 `0.2.0 GmSSL 3.2.0`。Linux 和 macOS 提供 x86_64、ARM64 安装包，Windows 提供 x64 安装包。
+输出依次为 Python 包版本和内置 GmSSL 版本。0.2.0 使用 pycryptodomex 转换签名格式，0.2.1 源码已改用内置 GmSSL。
+Linux 和 macOS 提供 x86_64、ARM64 安装包，Windows 提供 x64 安装包。
 只想使用预编译包时，加上 `--only-binary=:all:`。其他环境见[源码安装](https://github.com/j-z10/pygmssl/blob/main/docs/install.md)。
 
 ## 签名与验签

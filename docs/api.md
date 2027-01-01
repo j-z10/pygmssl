@@ -1,4 +1,4 @@
-# pygmssl 0.2.0 API 与示例
+# pygmssl 0.2.x API 与示例
 
 [安装与版本检查](install.md) · [功能范围](gmssl-coverage.md)
 

@@ -21,7 +21,7 @@ python -c "import platform,sys; print(sys.executable, platform.python_implementa
 python -m pip install --upgrade --only-binary=:all: pygmssl
 ```
 
-需要复现 0.2.0 时，将包名换成 `pygmssl==0.2.0`。pip 会解析 pycryptodomex 依赖。
+需要复现 0.2.0 时，将包名换成 `pygmssl==0.2.0`。该版本使用 pycryptodomex 转换 SM2 签名格式。0.2.1 源码已改用 GmSSL，默认安装不再引入第三方 Python 包。
 文件名中的 cp311-abi3 表示最低 CPython 版本和稳定 ABI。标准带 GIL 的 CPython 3.11–3.14 在同一平台可以使用同一个 wheel。
 
 ## 手动下载与离线安装

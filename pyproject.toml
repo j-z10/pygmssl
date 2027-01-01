@@ -4,24 +4,24 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "pygmssl"
-version = "0.2.0"
+version = "0.2.1"
 description = "Native Python bindings for GmSSL 3.2.0"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT AND Apache-2.0"
 authors = [{name = "Zhang Jie"}]
-dependencies = ["pycryptodomex>=3.20,<4"]
+dependencies = []
 keywords = ["国密", "GmSSL", "SM2", "SM3", "SM4"]
 
 [project.urls]
 Homepage = "https://github.com/j-z10/pygmssl"
-
 Documentation = "https://github.com/j-z10/pygmssl/tree/main/docs"
 Issues = "https://github.com/j-z10/pygmssl/issues"
 Changelog = "https://github.com/j-z10/pygmssl/releases"
 
 [project.optional-dependencies]
-test = ["pytest>=8", "pytest-cov>=6", "flake8>=7"]
+test = ["pytest>=8", "pytest-cov>=6"]
+lint = ["flake8>=7"]
 
 [tool.scikit-build]
 wheel.py-api = "cp311"
@@ -38,7 +38,8 @@ aggressive = 3
 # recursive = true
 
 [tool.isort]
-max_line_length = 120
+line_length = 120
+
 [tool.cibuildwheel]
 build = "cp311-manylinux_* cp311-macosx_* cp311-win_amd64"
 test-requires = ["pytest"]
