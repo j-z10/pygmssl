@@ -71,7 +71,8 @@ static PyObject *key_encode(PyObject *self, PyObject *args) {
     if (!PyArg_ParseTuple(args, "O|y#p", &cap, &password, &n, &plain)) return NULL;
     if (password && memchr(password, 0, n))
         return PyErr_Format(PyExc_ValueError, "embedded NUL in password");
-    Key *key = get_key(cap, plain || password != NULL);
+    // The plain flag is positional and requires the password slot (empty bytes).
+    Key *key = get_key(cap, password != NULL);
     if (!key) return NULL;
     uint8_t der[4096], *p = der;
     size_t len = 0;
@@ -100,13 +101,13 @@ static PyObject *key_decode(PyObject *self, PyObject *args) {
     uint8_t out[64];
     PyObject *result = NULL;
     if (ok == 1 && !len) {
-        if (password || plain) sm2_z256_to_bytes(key.private_key, out);
+        if (password) sm2_z256_to_bytes(key.private_key, out);
         else ok = sm2_z256_point_to_bytes(&key.public_key, out);
-        if (ok == 1) result = PyBytes_FromStringAndSize((char *)out, (password || plain) ? 32 : 64);
+        if (ok == 1) result = PyBytes_FromStringAndSize((char *)out, password ? 32 : 64);
     }
     gmssl_secure_clear(out, sizeof(out));
     gmssl_secure_clear(&key, sizeof(key));
-    if (!result && !PyErr_Occurred()) PyErr_SetString(PyExc_ValueError, "invalid SM2 PEM or password");
+    if (!result && !PyErr_Occurred()) PyErr_SetString(PyExc_ValueError, "invalid SM2 key encoding or password");
     return result;
 }
 

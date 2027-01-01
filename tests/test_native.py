@@ -1,3 +1,5 @@
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -101,3 +103,42 @@ def test_native_input_guards():
     for mode in (-1, 4):
         with pytest.raises(ValueError):
             _native.transform(bytes(16), bytes(16), b"", mode, False)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="requires Linux address space accounting")
+def test_allocation_failure_preserves_ctr_stream():
+    # Limit only this child. Leave enough room for exceptions but not a second large buffer.
+    subprocess.run([sys.executable, "-I", "-c", """
+import os
+import resource
+from pygmssl import SM4, SM4GCM
+from pygmssl.sm4 import MOD
+from pygmssl.sm3 import kdf
+
+data = bytes(16 * 1024 * 1024)
+key = bytes(16)
+cipher = SM4(key, mode=MOD.CTR, iv=key)
+stream = cipher.encryptor()
+gcm = SM4GCM(key)
+operations = [
+    lambda: kdf(b"input", len(data)),
+    lambda: cipher.encrypt(data),
+    lambda: stream.update(data),
+    lambda: gcm.encrypt(bytes(12), data),
+    lambda: SM4(key, mode=MOD.CBC, iv=key).encrypt(data),
+]
+with open("/proc/self/statm") as stats:
+    size = int(stats.read().split()[0]) * os.sysconf("SC_PAGE_SIZE")
+original = resource.getrlimit(resource.RLIMIT_AS)
+resource.setrlimit(resource.RLIMIT_AS, (size + 4 * 1024 * 1024, original[1]))
+try:
+    for operation in operations:
+        try:
+            operation()
+        except MemoryError:
+            continue
+        raise AssertionError("expected allocation failure")
+finally:
+    resource.setrlimit(resource.RLIMIT_AS, original)
+assert stream.update(b"abc") + stream.finalize() == cipher.encrypt(b"abc")
+"""], check=True, timeout=30)
