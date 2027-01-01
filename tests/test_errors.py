@@ -79,7 +79,7 @@ def test_invalid_cbc_padding():
     lambda key: key.compute_z("identity"),
     lambda key: key.encrypt("message"),
     lambda key: key.export_private_key_to_encrypted_pem("password"),
-    lambda key: key.set_pub("a" * 64),
+    lambda key: SM2(pub_key="a" * 64),
     lambda key: SM4(bytes(16), mode=MOD.CBC, iv=bytes(16)).encrypt("message"),
 ])
 def test_text_requires_explicit_encoding(operation):
