@@ -1,37 +1,43 @@
 [![codecov](https://codecov.io/gh/j-z10/pygmssl/graph/badge.svg?token=PS29GCO00T)](https://codecov.io/gh/j-z10/pygmssl)
 # pygmssl
 
-A Python ctypes [GmSSL](https://github.com/guanzhi/GmSSL)v3.1.1 implementation
-=======
+Native Python bindings for [GmSSL 3.2.0](https://github.com/guanzhi/GmSSL/releases/tag/v3.2.0).
 
-[GmSSL v3.1.1 功能对照与后续计划](docs/gmssl-coverage.md)
+The 0.2.0 source tree builds a CPython 3.11+ stable ABI extension. SM2, SM3,
+HMAC-SM3 and SM4-CBC use statically linked GmSSL. No system GmSSL installation
+or library path configuration is needed for native wheels. Existing 0.1.x
+packages still require a separate GmSSL 3.1.1 installation.
+
+[Historical 3.1.1 API comparison](docs/gmssl-coverage.md)
 
 当前源码统一在内存中处理 SM2 PEM。错误的 PEM、密钥长度、IV 长度或分组长度会抛出
 `ValueError`。SM2 和 SM4 加解密的原生调用失败会抛出 `pygmssl.exceptions.GmSSLException`。
 SM4 目前只提供带填充的 CBC，未提供消息认证。
 
-## INSTALL
+## Installation
 
-Use Python 3.11+ and the GmSSL v3.1.1 shared library. Installing the Python package alone
-does not install GmSSL. If loading fails, check the native library search path
-(ldconfig on Linux, DYLD_LIBRARY_PATH on macOS, PATH on Windows).
+Install a matching wheel from CI (or PyPI once 0.2.0 is published):
 
-### install GmSSLv3.1.1
 ```bash
-git clone https://github.com/guanzhi/GmSSL.git
-cd GmSSL && git checkout tags/v3.1.1
-mkdir build && cd build && cmake ..
-make && make test && sudo make install
-sudo ldconfig
-
-# check gmssl installed
-gmssl version
+python -m pip install --only-binary=:all: ./wheelhouse/pygmssl-0.2.0-*.whl
+python -c "import pygmssl; print(pygmssl.get_gmssl_version_str())"
 ```
 
-### install pygmssl
+For a source build, use a C compiler, Python development headers and network
+access to GitHub. The build backend provisions CMake 3.26+ and verifies the
+GmSSL archive against the SHA-256 in CMakeLists.txt. Wheels include the upstream
+Apache 2.0 license as pygmssl/LICENSE.GmSSL. The Python bindings are MIT licensed.
+To update GmSSL, install a rebuilt wheel. The system library is never loaded.
+
 ```bash
-python -m pip install pygmssl
+python -m pip install ".[test]"
+python -m pytest -q
 ```
+
+The existing v3.1.1 CI check names refer to the previous-version signature
+fixture. All native test jobs assert the embedded 3.2.0 version. Digest reads
+now use a snapshot, so repeated digest calls preserve the running hash.
+Public keys are validated on import. PEM passwords cannot contain NUL bytes.
 
 ## USAGE
 
